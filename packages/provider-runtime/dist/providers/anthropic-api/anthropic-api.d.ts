@@ -117,6 +117,13 @@ declare class AnthropicAPIProvider {
     get costIsEstimate(): boolean;
     abort(): void;
     send(prompt: string, options?: AnthropicSendOptions): Promise<AnthropicTurnResult>;
+    /**
+     * #49: leave a valid history after a structured turn. Its last assistant
+     * message holds the coercion tool_use, which nothing answers; a later
+     * send() would get a 400. Answer every tool_use in it with a tool_result,
+     * and drop the loop's synthetic nudge plus the text answer it followed.
+     */
+    _settleStructuredTurn(content: unknown, coercionName: string, nudgeIndex: number | undefined, checkpoint: number): void;
     _extractText(content: unknown): string;
     _formatError(err: unknown): string;
 }

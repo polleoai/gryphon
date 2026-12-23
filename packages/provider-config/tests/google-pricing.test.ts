@@ -89,11 +89,20 @@ test("computeCost returns 0 for null/undefined usage", () => {
   assert.equal(computeCost(undefined, "gemini-2.5-flash").cost, 0);
 });
 
-test("computeCost: gemini-2.5-pro, 1M input + 1M output = $11.25", () => {
+// #46: gemini-2.5-pro has a "prompts > 200k tokens" tier. A prompt of exactly
+// 200K is not over it and pays the short rate; over it, the long-context rate.
+test("computeCost: gemini-2.5-pro, 200K input (at the threshold) + 1M output = $10.25", () => {
+  const usage = { promptTokenCount: 200_000, candidatesTokenCount: 1_000_000 };
+  const { cost } = computeCost(usage, "gemini-2.5-pro");
+  // 200K × 1.25 + 1M × 10.00 = 0.25 + 10.00 = 10.25
+  assert.equal(cost.toFixed(2), "10.25");
+});
+
+test("computeCost: gemini-2.5-pro over 200K, 1M input + 1M output = $17.50 (long-context tier)", () => {
   const usage = { promptTokenCount: 1_000_000, candidatesTokenCount: 1_000_000 };
   const { cost } = computeCost(usage, "gemini-2.5-pro");
-  // 1M × 1.25 + 1M × 10.00 = 11.25
-  assert.equal(cost.toFixed(2), "11.25");
+  // 1M × 2.50 + 1M × 15.00 = 17.50
+  assert.equal(cost.toFixed(2), "17.50");
 });
 
 test("computeCost: gemini-2.5-flash, 100K input + 50K output", () => {
@@ -103,7 +112,7 @@ test("computeCost: gemini-2.5-flash, 100K input + 50K output", () => {
   assert.equal(cost.toFixed(4), "0.1550");
 });
 
-test("computeCost: cached tokens billed at full input rate (v1.2 decision)", () => {
+test("computeCost: cached tokens pay cached_input (#59; was full rate before)", () => {
   const noCache = computeCost(
     { promptTokenCount: 1_000_000, candidatesTokenCount: 0 },
     "gemini-2.5-pro",
@@ -116,18 +125,31 @@ test("computeCost: cached tokens billed at full input rate (v1.2 decision)", () 
     },
     "gemini-2.5-pro",
   );
-  assert.equal(withCache.cost, noCache.cost);
+  // gemini-2.5-pro, 1M prompt (over 200K: long tier): 500K uncached x $2.50
+  // + 500K cached x $0.25.
+  assert.ok(Math.abs(withCache.cost - (1.25 + 0.125)) < 1e-9, `got ${withCache.cost}`);
+  assert.ok(withCache.cost < noCache.cost);
   assert.equal(withCache.breakdown.cachedTokens, 500_000);
   assert.equal(noCache.breakdown.cachedTokens, 0);
 });
 
 test("computeCost: breakdown reports input + output costs separately", () => {
   const { cost, breakdown } = computeCost(
+    { promptTokenCount: 200_000, candidatesTokenCount: 1_000_000 },
+    "gemini-2.5-pro",
+  );
+  assert.equal(breakdown.input, 0.25);
+  assert.equal(breakdown.output, 10.00);
+  assert.equal(cost, breakdown.input + breakdown.output);
+});
+
+test("computeCost: breakdown over 200K reports both halves at the long-context rate", () => {
+  const { cost, breakdown } = computeCost(
     { promptTokenCount: 1_000_000, candidatesTokenCount: 1_000_000 },
     "gemini-2.5-pro",
   );
-  assert.equal(breakdown.input, 1.25);
-  assert.equal(breakdown.output, 10.00);
+  assert.equal(breakdown.input, 2.5);
+  assert.equal(breakdown.output, 15.00);
   assert.equal(cost, breakdown.input + breakdown.output);
 });
 
@@ -146,8 +168,12 @@ test("computeCost: unknown model falls back to _default pricing (mirrors gemini-
 test("computeCost: missing prompt/candidates token counts treated as 0", () => {
   assert.equal(computeCost({}, "gemini-2.5-pro").cost, 0);
   assert.equal(
+    computeCost({ promptTokenCount: 200_000 }, "gemini-2.5-pro").cost,
+    0.25,
+  );
+  assert.equal(
     computeCost({ promptTokenCount: 1_000_000 }, "gemini-2.5-pro").cost,
-    1.25,
+    2.5,  // over 200K: the long-context rate
   );
   assert.equal(
     computeCost({ candidatesTokenCount: 1_000_000 }, "gemini-2.5-pro").cost,

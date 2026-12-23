@@ -32,3 +32,6 @@ packages/plugin/styles.css
 # local scratch notes
 /agy.txt
 /warning.txt
+
+# Kill-guard unit bundle for the VMs (scripts/vm-tests/build-kill-guard-bundle.js)
+scripts/vm-tests/fixtures/kill-guard/

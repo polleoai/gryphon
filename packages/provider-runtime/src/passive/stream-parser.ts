@@ -44,6 +44,7 @@ interface PassiveTurnResult {
   stop_reason: StopReason;
   usage: PassiveUsage;
   total_cost_usd: number;
+  costUnknown?: true;
   sessionId: string;
   _resultError?: string | null;
 }
@@ -103,6 +104,7 @@ class PassiveStreamParser {
         raw.is_error === true ||
         (typeof raw.subtype === "string" && raw.subtype !== "success") ||
         !!raw.api_error_status;
+      const costKnown = typeof raw.total_cost_usd === "number" && Number.isFinite(raw.total_cost_usd) && raw.total_cost_usd >= 0;
       const errorDetail = errored
         ? [raw.subtype, raw.api_error_status && `api_error_status=${JSON.stringify(raw.api_error_status)}`]
             .filter(Boolean).join(" ") || "error"
@@ -111,7 +113,9 @@ class PassiveStreamParser {
         content: this._content.slice(),
         stop_reason: stop,
         usage: normalizeUsage(raw.usage || this._lastUsage),
-        total_cost_usd: typeof raw.total_cost_usd === "number" ? raw.total_cost_usd : 0,
+        // #53 class: a missing or unusable total_cost_usd is an UNKNOWN cost,
+        // not a known $0. The field stays a number (0); costUnknown says so.
+        ...(costKnown ? { total_cost_usd: raw.total_cost_usd as number } : { total_cost_usd: 0, costUnknown: true as const }),
         sessionId: raw.session_id || this.sessionId || "",
         _resultError: errorDetail,
       };

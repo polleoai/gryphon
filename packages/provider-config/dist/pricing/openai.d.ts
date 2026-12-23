@@ -4,17 +4,12 @@
  * Public API preserved exactly for back-compat with v1.x callers
  * (provider-runtime's openai-api provider, plugin settings UI).
  *
- * gpt-5.5 long-context multiplier (prompts > 272K input tokens are
- * priced at 2× input / 1.5× output for the full session) is NOT modeled
- * here — see registry.js banner. Flat rate applies for typical <272K
- * prompts.
+ * Long-context tiers (prompts > 272K input tokens) come from the registry's
+ * `longContext` and are applied per request by computeCost (#46).
  *
- * The `cached_input` field is tracked **separately** for telemetry but
- * the v1.2 cost calculator bills cached tokens at the full input rate.
- * Per the design-spec open-question decision, we hold the discount in
- * reserve until OpenAI's public pricing for prompt-cache hits is stable
- * across SKUs. Once formalized, switch the cost calculator to apply the
- * cached_input rate without changing the table shape.
+ * Cached prompt tokens pay the model's `cached_input` rate (#59; OpenAI
+ * lists a cached rate for every model). Until #59 they paid the full input
+ * rate, the v1.2 decision taken before those rates were published.
  */
 interface ModelPricing {
     input: number;
@@ -51,6 +46,7 @@ declare function resolveModel(alias: string | null | undefined): string;
 declare function coerceToVendorModel(alias: string | null | undefined): string;
 declare const CODEX_CLI_SUPPORTED_MODELS: Set<string>;
 declare function priceFor(modelId: string): ModelPricing;
+declare function ratesFor(modelId: string, promptTokens: number): ModelPricing;
 /**
  * Compute USD cost for a single completion given OpenAI's token-usage block.
  *
@@ -61,8 +57,8 @@ declare function priceFor(modelId: string): ModelPricing;
  *     prompt_tokens_details?: { cached_tokens?: number },
  *   }
  *
- * Cached tokens are billed at full input rate per the v1.2 design decision.
- * `cachedTokens` is returned in the breakdown for UI/telemetry transparency.
+ * `prompt_tokens` includes the cached tokens: those pay `cached_input`
+ * (#59), the rest `input`. `cachedTokens` is returned in the breakdown.
  *
  * @returns {{ cost: number, breakdown: { input: number, output: number, cachedTokens: number } }}
  */
@@ -101,4 +97,4 @@ declare const CODEX_CLI_DEFAULT_MODEL = "gpt-5.6-terra";
  * than reaching codex's spawn arg and getting a 400 at request time.
  */
 declare function coerceToCodexCliModel(alias: string | null | undefined): string;
-export { MODEL_PRICES, MODEL_ALIAS, DEFAULT_MODEL, resolveModel, coerceToVendorModel, priceFor, computeCost, getModelDropdownOptions, CODEX_CLI_SUPPORTED_MODELS, CODEX_CLI_DEFAULT_MODEL, getCodexCliModelDropdownOptions, coerceToCodexCliModel, };
+export { MODEL_PRICES, MODEL_ALIAS, DEFAULT_MODEL, resolveModel, coerceToVendorModel, priceFor, ratesFor, computeCost, getModelDropdownOptions, CODEX_CLI_SUPPORTED_MODELS, CODEX_CLI_DEFAULT_MODEL, getCodexCliModelDropdownOptions, coerceToCodexCliModel, };

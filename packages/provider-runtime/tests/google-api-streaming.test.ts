@@ -127,7 +127,7 @@ test("send: onDone receives normalized result with cost + sessionId + duration",
   client.queueResponse({
     chunks: [
       textChunk("ok", "STOP"),
-      usageChunk({ promptTokenCount: 1_000_000, candidatesTokenCount: 1_000_000 }),
+      usageChunk({ promptTokenCount: 200_000, candidatesTokenCount: 1_000_000 }),
     ],
   });
   let result;
@@ -137,15 +137,51 @@ test("send: onDone receives normalized result with cost + sessionId + duration",
   await p.send("hi");
 
   assert.equal(result.text, "ok");
-  // gemini-2.5-pro: 1M × 1.25 + 1M × 10.00 = 11.25
-  assert.equal(result.cost.toFixed(2), "11.25");
+  // gemini-2.5-pro, 200K prompt (not over the 200K tier): 0.25 + 1M × 10.00 = 10.25
+  assert.equal(result.cost.toFixed(2), "10.25");
   assert.equal(result.cumulativeCost, result.cost);
   assert.ok(result.sessionId.startsWith("gemini-sdk-"));
   assert.ok(typeof result.duration === "number" && result.duration >= 0);
+  assert.equal(result.contextTokens, 200_000);
+});
+
+test("send: onDone's cost over 200K is at the long-context rate (#46)", async () => {
+  const client = new MockClient();
+  client.queueResponse({
+    chunks: [
+      textChunk("ok", "STOP"),
+      usageChunk({ promptTokenCount: 1_000_000, candidatesTokenCount: 1_000_000 }),
+    ],
+  });
+  let result;
+  const p = new GoogleProvider("AIza", "/cwd", { client, model: "gemini-2.5-pro" });
+  p.onDone = (r) => { result = r; };
+  await p.send("hi");
+  // gemini-2.5-pro over 200K: 1M × 2.50 + 1M × 15.00 = 17.50
+  assert.equal(result.cost.toFixed(2), "17.50");
+  assert.equal(result.cumulativeCost, result.cost);
   assert.equal(result.contextTokens, 1_000_000);
 });
 
 test("send: cumulativeCost accumulates across multiple turns", async () => {
+  const client = new MockClient();
+  for (let i = 0; i < 2; i++) {
+    client.queueResponse({
+      chunks: [
+        textChunk("x", "STOP"),
+        usageChunk({ promptTokenCount: 200_000, candidatesTokenCount: 0 }),
+      ],
+    });
+  }
+  const p = new GoogleProvider("AIza", "/cwd", { client, model: "gemini-2.5-pro" });
+  const r1 = await p.send("a");
+  const r2 = await p.send("b");
+  // gemini-2.5-pro input, 200K (not over the tier): $1.25/M → 0.25 a turn
+  assert.equal(r1.cumulativeCost.toFixed(2), "0.25");
+  assert.equal(r2.cumulativeCost.toFixed(2), "0.50");
+});
+
+test("send: cumulativeCost over 200K accumulates at the long-context rate each turn (#46)", async () => {
   const client = new MockClient();
   for (let i = 0; i < 2; i++) {
     client.queueResponse({
@@ -158,9 +194,9 @@ test("send: cumulativeCost accumulates across multiple turns", async () => {
   const p = new GoogleProvider("AIza", "/cwd", { client, model: "gemini-2.5-pro" });
   const r1 = await p.send("a");
   const r2 = await p.send("b");
-  // gemini-2.5-pro input: $1.25/M
-  assert.equal(r1.cumulativeCost.toFixed(2), "1.25");
-  assert.equal(r2.cumulativeCost.toFixed(2), "2.50");
+  // gemini-2.5-pro input over 200K: $2.50/M → 2.50 a turn
+  assert.equal(r1.cumulativeCost.toFixed(2), "2.50");
+  assert.equal(r2.cumulativeCost.toFixed(2), "5.00");
 });
 
 test("send: history accumulates user + model turns in Gemini shape", async () => {

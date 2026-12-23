@@ -126,6 +126,35 @@ test("createProvider(google-api) returns GoogleProvider when key is set (Stage 3
   assert.equal(provider.constructor.name, "GoogleProvider");
 });
 
+// 2.14.1 fallback (c): gemini-4-hydrogen is out of the Google API menu but stays a known id.
+// A saved Hydrogen runs as Hydrogen on the Google API, as the toolbar names it (QA L4).
+test("createProvider(google-api) runs a saved Gemini 4 Hydrogen as itself", () => {
+  clearEnvKeys();
+  const plugin = makePlugin({ providerPreference: "google-api", googleApiKey: "AIza-test-stub" });
+  const provider = factory.createProvider(plugin, "/tmp", { model: "gemini-4-hydrogen" });
+  assert.equal(provider.constructor.name, "GoogleProvider");
+  assert.equal(provider.resolvedModel, "gemini-4-hydrogen");
+});
+
+// Every model left out of its vendor's API menu (`apiMenu: false`) must still run as
+// itself when saved on that API, never fall back silently to the default (2.14.1-c gate,
+// 12-14: the registry's hidden-model test stopped counting such entries as hidden). Only
+// Google has an API-hidden entry today; one under another vendor fails here until it
+// gets its own check.
+test("createProvider runs every saved apiMenu:false model as itself on its vendor's API", () => {
+  const { registry } = require("@polleoai/gryphon-provider-config");
+  const hidden = registry.allModels().filter((m) => m.apiMenu === false);
+  assert.ok(hidden.length > 0, "no apiMenu:false entry: drop or rewrite this test");
+  for (const m of hidden) {
+    assert.equal(m.vendor, "google", `${m.id}: apiMenu:false under ${m.vendor} has no API-path check`);
+    clearEnvKeys();
+    const plugin = makePlugin({ providerPreference: "google-api", googleApiKey: "AIza-test-stub" });
+    const provider = factory.createProvider(plugin, "/tmp", { model: m.id });
+    assert.equal(provider.constructor.name, "GoogleProvider");
+    assert.equal(provider.resolvedModel, m.id, `${m.id} saved on the Google API must run as itself`);
+  }
+});
+
 test("createProvider(google-api) reads GOOGLE_API_KEY env when settings field empty", () => {
   clearEnvKeys();
   process.env.GOOGLE_API_KEY = "AIza-from-env";
@@ -655,8 +684,9 @@ test("F23-1 (hidden ids) — hidden model runs untouched and the toolbar names i
 test("defaultModelForKind gives subset CLIs their own default", () => {
   const { defaultModelForKind } = require("../src/index");
   assert.equal(defaultModelForKind("codex-cli"), "gpt-5.6-terra");
-  // agy 1.5.9 dropped gemini-3.7-flash (the Google default).
-  assert.equal(defaultModelForKind("antigravity-cli"), "gemini-3.8-flash");
+  // agy 1.5.9 dropped gemini-3.7-flash (the Google default); agy 1.5.25
+  // dropped gemini-3.8-flash and lists only Gemini 4 Hydrogen.
+  assert.equal(defaultModelForKind("antigravity-cli"), "gemini-4-hydrogen");
   assert.equal(defaultModelForKind("openai-api"), "gpt-6.1-sol");
   assert.equal(defaultModelForKind("claude-code"), "claude-sonnet-5-5");
 });

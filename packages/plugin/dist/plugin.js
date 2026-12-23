@@ -2019,11 +2019,37 @@ class GryphonPlugin extends obsidian_1.Plugin {
      * @param changes  output of _migrateRetiredModels — each entry is
      *                 { key: "model" | "fallbackModel", from, to } (raw ids).
      */
-    _describeModelRetirement(_changes) {
-        // Silent for now, matching the legacy alias migration. Open question
-        // (owner's call): announce the switch — e.g. louder for a removed id
-        // than a hidden one — at the cost of an upgrade-time Notice.
-        return null;
+    _describeModelRetirement(changes) {
+        // #47: announce only the migrations the registry flags (successor costs
+        // more, has a smaller context, or the old price is gone); the cheaper
+        // moves stay silent (owner rulings "A" and "1.", 2026-11-20).
+        const lines = [];
+        for (const c of changes) {
+            const n = (0, constants_1.retirementNoticeFor)(c.from);
+            if (n)
+                lines.push(this._formatRetirementNotice(c, n));
+        }
+        return lines.length > 0 ? lines.join("\n") : null;
+    }
+    /**
+     * #47: one Notice line. Says "costs more" only when it does, and names a
+     * smaller context window when the registry records both sizes; otherwise
+     * it states the prices without a judgement.
+     */
+    _formatRetirementNotice(c, n) {
+        const usd = (x) => `$${x.toFixed(2)}`;
+        const which = c.key === "fallbackModel" ? "fallback model" : "model";
+        const pricier = n.now.input > n.was.input || n.now.output > n.was.output;
+        const prices = `${usd(n.was.input)} / ${usd(n.was.output)} -> ${usd(n.now.input)} / ${usd(n.now.output)} ` +
+            `per million input / output tokens`;
+        const parts = [`Gryphon: your ${which} ${c.from} was retired and now uses ${n.toLabel}`,
+            pricier ? `, which costs more: ${prices}.` : `. Price: ${prices}.`];
+        if (n.wasContext != null && n.nowContext != null && n.nowContext < n.wasContext) {
+            parts.push(` Its context window is smaller: ${n.wasContext.toLocaleString("en-US")} -> ` +
+                `${n.nowContext.toLocaleString("en-US")} tokens.`);
+        }
+        parts.push(" Pick another model in settings if you prefer.");
+        return parts.join("");
     }
     /**
      * F1 Stage D (v1.7.0) — self-tuning context-projection calibration.

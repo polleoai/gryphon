@@ -21,7 +21,7 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import type { MessageStream } from "@anthropic-ai/sdk/lib/MessageStream";
-import { getToolSchemas, executeTool } from "./tools/tool-registry";
+import { getToolSchemas, executeTool, refuseUnofferedTool } from "./tools/tool-registry";
 import { untrustedFraming, GRYPHON_SDK_COMPOUND_REQUEST_RULE } from "@polleoai/gryphon-protect";
 import { BudgetExceededError } from "../../budget-error";
 import { isKnownCost, usageKnown } from "../../budget-guard";
@@ -42,8 +42,12 @@ type ToolLoopContext = {
   toolChoice?: Anthropic.ToolChoice | null;
   maxUsdBudget?: number | null;
   computeIterationCost?: ((usage: ToolLoopUsage) => number) | null;
+  // #49: history index of the coercion nudge, set when the loop sends one.
+  coercionNudgeIndex?: number;
   priorCumulativeCost?: number;
   _loopCost?: number;
+  // #80: each completed request's usage, shared as it arrives.
+  requestUsages?: unknown[];
   [key: string]: unknown;
 };
 
@@ -169,7 +173,15 @@ async function runToolLoop({ client, model, history, ctx, callbacks }: {
   const allTools = (coercionToolName
     ? [ctx.coercionTool]
     : tools) as Anthropic.Tool[];
+  // Issue #48: dispatch only what this request offered.
+  const offeredNames = new Set(allTools.map((t) => t.name));
 
+  // #46: one usage per API request. Prompt-size price tiers apply per
+  // request, so the turn's cost is the sum of each request's cost, not the
+  // cost of the summed usage.
+  const requestUsages: ToolLoopUsage[] = [];
+  // #80: the provider prices these if the send throws before the turn is priced.
+  if (ctx) ctx.requestUsages = requestUsages;
   const totalUsage = {
     input_tokens: 0,
     output_tokens: 0,
@@ -250,6 +262,7 @@ async function runToolLoop({ client, model, history, ctx, callbacks }: {
 
     // Aggregate usage
     const u: ToolLoopUsage = finalMessage.usage || {};
+    requestUsages.push(u); // #46: price each request on its own
     totalUsage.input_tokens += u.input_tokens || 0;
     totalUsage.output_tokens += u.output_tokens || 0;
     totalUsage.cache_creation_input_tokens += u.cache_creation_input_tokens || 0;
@@ -320,13 +333,22 @@ async function runToolLoop({ client, model, history, ctx, callbacks }: {
       // call, so a clarifying question or a refusal ends the turn in text.
       // Ask once more, naming the tool; a second text answer is final and
       // send() raises STRUCTURED_OUTPUT_COERCION_FAILED. One retry only.
-      if (coercionToolName && !coercionNudged && iterations < MAX_ITERATIONS) {
+      // #49: never nudge a turn that holds a tool_use (an answer cut off at
+      // max_tokens): re-sending it without a tool_result is a 400. send()
+      // reports the cut-off as STRUCTURED_OUTPUT_COERCION_FAILED instead.
+      const hasToolUse = Array.isArray(finalMessage.content)
+        && finalMessage.content.some((b) => b && b.type === "tool_use");
+      if (coercionToolName && !coercionNudged && iterations < MAX_ITERATIONS
+          && !hasToolUse && finalMessage.stop_reason !== "max_tokens") {
         coercionNudged = true;
         // An empty assistant turn (possible on a refusal) is invalid in a
         // request; drop it and let the nudge follow the previous user turn.
         if (!Array.isArray(finalMessage.content) || finalMessage.content.length === 0) {
           history.pop();
         }
+        // #49: send() trims the nudge (and the text answer before it) from
+        // the history once the structured answer arrives.
+        if (ctx) ctx.coercionNudgeIndex = history.length;
         history.push({
           role: "user",
           content: `Call the "${coercionToolName}" tool now with your answer. Do not reply in plain text.`,
@@ -334,7 +356,7 @@ async function runToolLoop({ client, model, history, ctx, callbacks }: {
         continue;
       }
       // Pure text response — we're done
-      return { turnText, finalMessage, totalUsage, peakUsage, iterations, thinkingBlocks };
+      return { turnText, finalMessage, totalUsage, peakUsage, requestUsages, iterations, thinkingBlocks };
     }
 
     // Execute all tool_use blocks from this turn
@@ -344,7 +366,7 @@ async function runToolLoop({ client, model, history, ctx, callbacks }: {
     if (toolUseBlocks.length === 0) {
       // stop_reason said tool_use but no blocks present — defensive exit
       console.warn("[gryphon/sdk] stop_reason=tool_use but no tool_use blocks");
-      return { turnText, finalMessage, totalUsage, peakUsage, iterations, thinkingBlocks };
+      return { turnText, finalMessage, totalUsage, peakUsage, requestUsages, iterations, thinkingBlocks };
     }
 
     // L6 structured output: if ALL tool_use blocks are the coercion tool,
@@ -352,8 +374,12 @@ async function runToolLoop({ client, model, history, ctx, callbacks }: {
     // dispatch it to the tool registry or feed a tool_result back to the
     // model (that would trigger another iteration). The provider-level
     // send() extracts the block.input from finalMessage.content.
-    if (coercionToolName && toolUseBlocks.every((b) => b.name === coercionToolName)) {
-      return { turnText, finalMessage, totalUsage, peakUsage, iterations, thinkingBlocks };
+    // Issue #48: tool_use blocks naming a tool this request didn't offer are
+    // never run, so a coercion answer next to them stands on its own.
+    if (coercionToolName
+        && toolUseBlocks.some((b) => b.name === coercionToolName)
+        && toolUseBlocks.every((b) => b.name === coercionToolName || !offeredNames.has(b.name))) {
+      return { turnText, finalMessage, totalUsage, peakUsage, requestUsages, iterations, thinkingBlocks };
     }
 
     const toolResults: Array<{
@@ -366,6 +392,14 @@ async function runToolLoop({ client, model, history, ctx, callbacks }: {
       // L6: skip the coercion tool if it appears alongside real tool calls
       // (defensive — caller shouldn't mix both, but guard anyway).
       if (coercionToolName && block.name === coercionToolName) continue;
+
+      // Issue #48: refuse at dispatch a tool this request didn't offer. The
+      // registry holds every tool and doesn't re-check the request's schemas.
+      if (!offeredNames.has(block.name)) {
+        const refused = refuseUnofferedTool(block.name);
+        toolResults.push({ type: "tool_result", tool_use_id: block.id, content: refused.content, is_error: true });
+        continue;
+      }
 
       if (callbacks.onTool) callbacks.onTool(block.name);
       const result = await executeTool(block.name, block.input, ctx);
@@ -423,7 +457,7 @@ async function runToolLoop({ client, model, history, ctx, callbacks }: {
   if (callbacks.onError) {
     callbacks.onError(`Tool loop exceeded ${MAX_ITERATIONS} iterations — stopping. The model may be stuck in a tool loop.`);
   }
-  return { turnText, finalMessage, totalUsage, peakUsage, iterations, thinkingBlocks };
+  return { turnText, finalMessage, totalUsage, peakUsage, requestUsages, iterations, thinkingBlocks };
 }
 
 export { runToolLoop, MAX_ITERATIONS, GRYPHON_SDK_SYSTEM_PROMPT };

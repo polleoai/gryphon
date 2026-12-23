@@ -78,6 +78,12 @@ declare function killProcessTree(child: KillableChild | null | undefined, signal
  */
 declare function killAll(signal?: NodeJS.Signals): number;
 /**
+ * Synchronous last-resort group kill for the `exit` event, where only
+ * synchronous work is allowed. POSIX uses a direct `process.kill(-pgid)`
+ * (synchronous); Windows uses `spawnSync(taskkill)` (also synchronous).
+ */
+declare function _killAllSync(): void;
+/**
  * Spawn a child process that is tracked and reapable. Drop-in for
  * `child_process.spawn(command, args, options)` — same return value (a
  * ChildProcess) — with two additions:
@@ -96,4 +102,6 @@ declare function managedSpawn(command: string, args: string[], options?: SpawnOp
 }): ChildProcess;
 /** Number of currently-tracked (presumed-live) children. For tests/diagnostics. */
 declare function liveCount(): number;
-export { managedSpawn, killProcessTree, killAll, liveCount, _registry, LIVE_COUNT_WARN_THRESHOLD, };
+export { managedSpawn, killProcessTree, killAll, 
+/** @internal Exported for tests only; not part of the public API. */
+_killAllSync, liveCount, _registry, LIVE_COUNT_WARN_THRESHOLD, };

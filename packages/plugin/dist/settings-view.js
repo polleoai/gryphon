@@ -1136,8 +1136,22 @@ function renderDefaultsPanel(hostPlugin, panelEl, _ctx, sec) {
         // dropdown with the same auto-correct pattern as the OpenAI branch:
         // if the persisted settings.model isn't a Gemini id (e.g. cross-vendor
         // carryover), persist a sensible Gemini default before display.
-        const { getModelDropdownOptions: getGeminiOptions, resolveModel: resolveGeminiModel, DEFAULT_MODEL: GEMINI_DEFAULT_MODEL, } = runtime.pricing.google;
-        const geminiModels = getGeminiOptions();
+        // antigravity-cli: agy accepts only its own catalog (registry
+        // `antigravityCliSupported`; agy 1.5.25 serves only Gemini 4 Hydrogen), so
+        // the row uses agy's subset, resolver and default, as codex-cli does
+        // below. Otherwise a saved id agy rejects (gemini-3.8-flash) stays saved
+        // and shown here while the toolbar and the spawn run the agy default.
+        const googlePricing = runtime.pricing.google;
+        const isAgy = activePref === "antigravity-cli";
+        const geminiModels = isAgy
+            ? googlePricing.getAntigravityCliModelDropdownOptions()
+            : googlePricing.getModelDropdownOptions();
+        const resolveGeminiModel = isAgy
+            ? googlePricing.coerceToAntigravityCliModel
+            : googlePricing.resolveModel;
+        const GEMINI_DEFAULT_MODEL = isAgy
+            ? googlePricing.ANTIGRAVITY_CLI_DEFAULT_MODEL
+            : googlePricing.DEFAULT_MODEL;
         const isKnown = geminiModels.some((o) => o.id === hostPlugin.settings.model);
         if (!isKnown) {
             const resolved = resolveGeminiModel(hostPlugin.settings.model);

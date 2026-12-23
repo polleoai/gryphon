@@ -83,6 +83,7 @@ type GeminiProc = ChildProcessByStdio<null, Readable, Readable>;
 interface GeminiStats {
     input_tokens?: number;
     output_tokens?: number;
+    total_tokens?: number;
     cached?: number;
     duration_ms?: number;
 }
@@ -197,6 +198,13 @@ declare class GeminiCliProvider {
      * resolves the original Promise.
      */
     _respawnFresh(prompt: string): void;
+    _keepReportedCost(): void;
+    _mappedUsage(s: GeminiStats): {
+        promptTokenCount: number;
+        candidatesTokenCount: number;
+        cachedContentTokenCount: number;
+        thoughtsTokenCount: number;
+    };
     _handleProcessError(err: Error): void;
     abort(): void;
     isAlive(): boolean;

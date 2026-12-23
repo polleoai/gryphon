@@ -223,8 +223,9 @@ test("Anthropic: cost and contextTokens flow correctly through structured-output
 // ---------- coercion failure: end_turn without tool_use ----------
 
 test("structuredOutput: throws clearly when Anthropic ignores tool_choice and returns end_turn", async () => {
-  // SDK stub that returns end_turn (no tool_use block), simulating
-  // an API that ignored the forced tool_choice.
+  // SDK stub that returns end_turn (no tool_use block) every time: the
+  // model skips the coercion tool under tool_choice "auto", and the one
+  // re-ask gets the same reply.
   const p = makeProvider();
 
   p.client.messages.stream = (_req) => {
@@ -369,4 +370,108 @@ test("structuredOutput: works after earlier tool_use turns, offering only the co
   assert.deepEqual(seen[0].tools.map((t) => t.name), ["Action"]);
   const kinds = seen[0].messages.flatMap((m) => (Array.isArray(m.content) ? m.content.map((b) => b.type) : []));
   assert.ok(kinds.includes("tool_use") && kinds.includes("tool_result"), "earlier tool blocks are sent as history");
+});
+
+// ---------- #49: structured-output edge cases ----------
+
+// Every tool_use in a request must be answered by a tool_result in the next
+// user turn, or the API answers 400. Check a request's messages for that.
+function assertToolUsesPaired(messages, label) {
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    if (m.role !== "assistant" || !Array.isArray(m.content)) continue;
+    const ids = m.content.filter((b) => b.type === "tool_use").map((b) => b.id);
+    if (ids.length === 0) continue;
+    const next = messages[i + 1];
+    const got = next && Array.isArray(next.content)
+      ? next.content.filter((b) => b.type === "tool_result").map((b) => b.tool_use_id) : [];
+    for (const id of ids) assert.ok(got.includes(id), `${label}: tool_use ${id} has no tool_result`);
+  }
+}
+const SO = { structuredOutput: { name: "Action", schema: ACTION_SCHEMA } };
+
+test("#49 structuredOutput: an answer cut off at max_tokens fails by name, without a nudge", async () => {
+  const p = makeProvider();
+  const seen = snapshotRequests(p, [{
+    content: [{ type: "tool_use", id: "tuX", name: "Action", input: { action: "summ" } }],
+    stop_reason: "max_tokens",
+    usage: { input_tokens: 50, output_tokens: 8192 },
+  }, TOOL_REPLY]);
+  let err = null;
+  try { await p.send("pick an action", SO); } catch (e) { err = e; }
+  assert.ok(err, "must throw");
+  assert.equal(err.code, "STRUCTURED_OUTPUT_COERCION_FAILED");
+  assert.match(err.message, /max_tokens/);
+  assert.equal(seen.length, 1, "no nudge: re-sending an unanswered tool_use is a 400");
+});
+
+test("#49 structuredOutput: after a structured turn, the next send's history is valid", async () => {
+  const p = makeProvider();
+  const seen = snapshotRequests(p, [TOOL_REPLY, { content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }]);
+  await p.send("pick an action", SO);
+  await p.send("thanks");
+  assert.equal(seen.length, 2);
+  assertToolUsesPaired(seen[1].messages, "second send");
+});
+
+test("#49 structuredOutput: after a nudged success, the nudge and the text answer leave the history", async () => {
+  const p = makeProvider();
+  const seen = snapshotRequests(p, [TEXT_REPLY, TOOL_REPLY, { content: [{ type: "text", text: "ok" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } }]);
+  const r = await p.send("pick an action", SO);
+  assert.deepEqual(r.json, { action: "summarize", source_id: 42 });
+  await p.send("thanks");
+  const msgs = seen[2].messages;
+  const flat = JSON.stringify(msgs);
+  assert.ok(!flat.includes("Which source do you mean?"), "the clarifying text answer is trimmed");
+  assert.ok(!flat.includes("tool now with your answer"), "the synthetic nudge is trimmed");
+  assertToolUsesPaired(msgs, "after nudge");
+  // The next send() appends its prompt as its own user turn after the
+  // tool_result turn (the API accepts consecutive user turns), so check only
+  // that no two assistant turns sit side by side.
+  for (let i = 1; i < msgs.length; i++) {
+    assert.ok(!(msgs[i].role === "assistant" && msgs[i - 1].role === "assistant"), "no adjacent assistant turns");
+  }
+});
+
+test("#49 structuredOutput: an empty refusal is dropped before the nudge (no empty assistant turn)", async () => {
+  const p = makeProvider();
+  const seen = snapshotRequests(p, [{ content: [], stop_reason: "refusal", usage: { input_tokens: 5, output_tokens: 0 } }, TOOL_REPLY]);
+  const r = await p.send("pick an action", SO);
+  assert.deepEqual(r.json, { action: "summarize", source_id: 42 });
+  assert.equal(seen.length, 2);
+  for (const m of seen[1].messages) {
+    if (m.role === "assistant") assert.ok(Array.isArray(m.content) ? m.content.length > 0 : !!m.content, "no empty assistant turn");
+  }
+});
+
+test("#49 structuredOutput: a refusal twice fails by name", async () => {
+  const p = makeProvider();
+  const refusal = { content: [{ type: "text", text: "I can't help with that." }], stop_reason: "refusal", usage: { input_tokens: 5, output_tokens: 5 } };
+  const seen = snapshotRequests(p, [refusal, refusal, TOOL_REPLY]);
+  let err = null;
+  try { await p.send("pick an action", SO); } catch (e) { err = e; }
+  assert.equal(err && err.code, "STRUCTURED_OUTPUT_COERCION_FAILED");
+  assert.equal(seen.length, 2);
+});
+
+test("#49 structuredOutput: clarifying text streams through onMessage, then the JSON is the result", async () => {
+  const p = makeProvider();
+  const replies = [TEXT_REPLY, TOOL_REPLY];
+  let n = 0;
+  p.client.messages.stream = () => {
+    const r = replies[Math.min(n++, replies.length - 1)];
+    const h = {};
+    return {
+      on(ev, fn) { (h[ev] = h[ev] || []).push(fn); return this; },
+      async finalMessage() {
+        for (const b of r.content) if (b.type === "text") for (const fn of h.text || []) fn(b.text);
+        return { id: "m", ...r };
+      },
+    };
+  };
+  const msgs = [];
+  p.onMessage = (text, type) => msgs.push([type, text]);
+  const r = await p.send("pick an action", SO);
+  assert.ok(msgs.some(([, t]) => t.includes("Which source do you mean?")), "the clarifying text was shown while streaming");
+  assert.equal(r.text, JSON.stringify({ action: "summarize", source_id: 42 }), "the result is the JSON");
 });

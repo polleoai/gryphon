@@ -71,6 +71,11 @@ let _handlersInstalled = false;
  */
 const LIVE_COUNT_WARN_THRESHOLD = 16;
 
+// A pid that can't be one of our children is never signalled: process.kill(-0)/(0) reach the
+// CALLER's own process group, process.kill(-1) every process the user may signal, and pid 1 is
+// init/launchd. A child Gryphon spawned always has an integer pid above 1.
+function _isChildPid(pid: unknown): pid is number { return Number.isInteger(pid) && (pid as number) > 1; }
+
 /**
  * Kill a child process and its entire descendant tree. Idempotent: a
  * double-kill (or a kill of an already-exited child) is a no-op and never
@@ -86,7 +91,9 @@ const LIVE_COUNT_WARN_THRESHOLD = 16;
  *          backstop.
  */
 function killProcessTree(child: KillableChild | null | undefined, signal: NodeJS.Signals | number = "SIGTERM"): void {
-  if (!child || child.pid == null) return;
+  // The pid is read once: a pid getter must not pass this check and then return 0.
+  const pid = child ? child.pid : undefined;
+  if (!child || !_isChildPid(pid)) return;
   // H1: never signal a pgid/pid that may have been recycled. Node retains
   // `child.pid` after exit (it does NOT go null), so the delayed-SIGKILL
   // escalators could otherwise fire `process.kill(-pid)` against a dead
@@ -94,7 +101,6 @@ function killProcessTree(child: KillableChild | null | undefined, signal: NodeJS
   // to an unrelated live process tree. Once the child has exited there is
   // nothing to kill, so bail.
   if (child.exitCode != null || child.signalCode != null) return;
-  const pid = child.pid;
 
   if (IS_WINDOWS) {
     try {
@@ -139,7 +145,7 @@ function _killAllSync(): void {
   for (const entry of Array.from(_registry.values())) {
     const child = entry.child;
     const pid = child && child.pid;
-    if (pid == null) continue;
+    if (!_isChildPid(pid)) continue;
     // H1: skip already-exited children — their pgid may be recycled.
     if (child.exitCode != null || child.signalCode != null) continue;
     if (IS_WINDOWS) {
@@ -222,8 +228,9 @@ function managedSpawn(command: string, args: string[], options: SpawnOptions = {
 
   const child = spawn(command, args, spawnOptions);
 
-  if (child && child.pid != null) {
-    const pid: number = child.pid;
+  const childPid = child ? child.pid : undefined;
+  if (child && _isChildPid(childPid)) {
+    const pid: number = childPid;
     _registry.set(pid, {
       child,
       label: meta.label || command,
@@ -256,6 +263,8 @@ export {
   managedSpawn,
   killProcessTree,
   killAll,
+  /** @internal Exported for tests only; not part of the public API. */
+  _killAllSync,
   liveCount,
   // Exposed for tests only — resets handler-install state is intentionally
   // NOT exposed (handlers are process-global and harmless once installed).

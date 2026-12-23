@@ -56,4 +56,12 @@ declare function getToolSchemas(opts?: ToolPhaseOpts): ToolSchema[];
  * @returns {Promise<{content, isError}>}
  */
 declare function executeTool(name: string, input: unknown, ctx: unknown): Promise<ToolResult>;
-export { getActiveTools, getToolSchemas, executeTool };
+/**
+ * Issue #48: the result for a tool_use whose name wasn't offered in THIS
+ * request. The tool loops call it at dispatch, before executeTool, so model
+ * output (say, steered by injected note content) never reaches a tool the
+ * request didn't offer. It is an is_error result, paired with the tool_use,
+ * so the history stays valid and the model can carry on with what it has.
+ */
+declare function refuseUnofferedTool(name: string): ToolResult;
+export { getActiveTools, getToolSchemas, executeTool, refuseUnofferedTool };

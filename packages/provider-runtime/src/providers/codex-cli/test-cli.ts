@@ -53,7 +53,8 @@ interface ProbeEvent {
   item?: { type?: string; text?: unknown };
 }
 
-function testCli(codexPath: unknown): Promise<CliTestResult> {
+// #51: `timeoutMs` lets live-cli-probe set the limit from measured latency.
+function testCli(codexPath: unknown, { timeoutMs = _LIVENESS_TIMEOUT_MS }: { timeoutMs?: number } = {}): Promise<CliTestResult> {
   return new Promise<CliTestResult>((resolve) => {
     if (!codexPath || typeof codexPath !== "string") {
       resolve({ ok: false, message: "No Codex CLI path configured." });
@@ -142,7 +143,7 @@ function testCli(codexPath: unknown): Promise<CliTestResult> {
       });
     });
 
-    setTimeoutFn(() => finish({ ok: false, message: `Codex CLI timed out (${_LIVENESS_TIMEOUT_MS / 1000}s) waiting for a completion.` }), _LIVENESS_TIMEOUT_MS);
+    setTimeoutFn(() => finish({ ok: false, message: `Codex CLI timed out (${timeoutMs / 1000}s) waiting for a completion.` }), timeoutMs);
   });
 }
 
@@ -164,4 +165,4 @@ function _extractAgentText(stdout: string): string {
   return text.trim();
 }
 
-export { testCli };
+export { testCli, _LIVENESS_TIMEOUT_MS as LIVENESS_TIMEOUT_MS };

@@ -989,7 +989,10 @@ function labelFor(list: OptionItem[], value: string): string {
  */
 function _isHiddenVendorModel(id: unknown, vendor: string): boolean {
   if (typeof id !== "string") return false;
-  return registry.modelsByVendor(vendor).some((m) => m.id === id && !m.dropdown);
+  // `apiMenu: false` (left out of the API menu, offered only on a subset CLI)
+  // counts as hidden on the API paths; the agy path finds it in its own list
+  // before it gets here.
+  return registry.modelsByVendor(vendor).some((m) => m.id === id && (!m.dropdown || m.apiMenu === false));
 }
 
 function modelButtonText(settingsOrPlugin: SettingsOrPlugin): string {
@@ -1504,9 +1507,8 @@ class GryphonChatView extends ItemView {
       + "prompt, which combines the model's built-in instructions with\n"
       + "your Gryphon configuration, any loaded skills, and any MCP\n"
       + "tools; and the user prompt, which is your messages plus the\n"
-      + "conversation history. Bigger models have larger context windows\n"
-      + "— Sonnet 4.6 is about 5× larger than Haiku 4.5, so the same\n"
-      + "conversation takes a smaller %.\n\n"
+      + "conversation history. Window sizes differ by model, so the same\n"
+      + "conversation takes a smaller % on a model with a larger window.\n\n"
       + "This stays at 0% until you send your first message. If it\n"
       + "climbs past 100%, the model rejects your next message with\n"
       + "\"Prompt is too long.\"",
@@ -2530,10 +2532,9 @@ class GryphonChatView extends ItemView {
       + "instructions plus your Gryphon configuration, any loaded\n"
       + "skills, and any MCP tools — with the user prompt, which is\n"
       + "your messages and the conversation history.\n\n"
-      + "Bigger models have larger context windows — Sonnet 4.6 is about\n"
-      + "5× larger than Haiku 4.5, so the same conversation takes a\n"
-      + "smaller %. Past 100%, the model rejects with \"Prompt is too\n"
-      + "long.\"",
+      + "Window sizes differ by model, so the same conversation takes a\n"
+      + "smaller % on a model with a larger window. Past 100%, the model\n"
+      + "rejects with \"Prompt is too long.\"",
       { placement: "bottom" },
     );
 

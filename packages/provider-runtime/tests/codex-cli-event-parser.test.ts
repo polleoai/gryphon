@@ -250,9 +250,9 @@ test("_buildArgs coerces unsupported ChatGPT-auth model id (gpt-5-mini) to defau
 
 test("_buildArgs constructs resume args with raw thread_id (prefix stripped) and OMITS fresh-session flags", () => {
   // Regression for the Codex CLI v0.128.0 bug: `codex exec resume`
-  // rejects `--sandbox`, `-C`, and `--add-dir`. Those are inherited
-  // from the original session. Only `--json`, `--skip-git-repo-check`,
-  // and `-m` (optional) are valid on resume.
+  // rejects `--sandbox`, `-C`, and `--add-dir`. #55: the CURRENT mode's
+  // sandbox is set through config instead (`-c sandbox_mode=…`), so a
+  // resumed turn can't keep the original session's (wider) sandbox.
   const p = new CodexProvider("/bin/codex", "/tmp/vault", {
     resumeSessionId: "codex-cli-abc-123",
     permissionMode: "plan",
@@ -261,6 +261,7 @@ test("_buildArgs constructs resume args with raw thread_id (prefix stripped) and
   assert.deepEqual(args, [
     "exec", "resume", "abc-123",
     "--json", "--skip-git-repo-check",
+    "-c", 'sandbox_mode="read-only"',
     "--", "continue",
   ]);
   // Belt-and-braces: the rejected flags must not appear at all.

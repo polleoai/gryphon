@@ -1,6 +1,6 @@
 {
   "name": "@polleoai/gryphon-provider-config",
-  "version": "2.13.1",
+  "version": "2.14.1",
   "description": "Provider configuration for Gryphon: model catalogs, pricing, dropdown options and per-provider argument filtering. Plain data — no network access, no UI.",
   "private": true,
   "license": "MIT",
@@ -41,7 +41,7 @@
   ],
   "scripts": {
     "build:dist": "tsc -p tsconfig.build.json",
-    "test": "node --import tsx --test tests/*.test.ts",
+    "test": "node --require ../../test-support/tmp-cleanup.cjs --import tsx --test tests/*.test.ts",
     "prepack": "node -e \"const fs=require('fs');if(!fs.existsSync('dist/index.js')){console.error('prepack: dist/index.js missing - run npm run prebuild at the repo root first');process.exit(1)}fs.copyFileSync('../../LICENSE','LICENSE')\""
   }
 }

@@ -102,8 +102,8 @@ test("the collapsed all-credentials group (auto) includes the Antigravity path r
 
 test("antigravity-cli uses the Gemini model dropdown, not Anthropic's", () => {
   const { _resetModelForProvider } = require("../src/settings-view");
-  const { getModelDropdownOptions } = require("@polleoai/gryphon-provider-runtime").pricing.google;
-  const geminiIds = getModelDropdownOptions().map((o) => o.id);
+  const { getAntigravityCliModelDropdownOptions } = require("@polleoai/gryphon-provider-runtime").pricing.google;
+  const geminiIds = getAntigravityCliModelDropdownOptions().map((o) => o.id);
   // A stale cross-vendor id must be corrected to a Gemini id, not left as a
   // Claude one — otherwise the toolbar shows "claude-sonnet-5" while `agy`
   // is actually being spawned with a Gemini model.
@@ -119,8 +119,8 @@ test("antigravity-cli uses the Gemini model dropdown, not Anthropic's", () => {
 test("_fallbackModelOptions offers only agy-catalog Gemini models for antigravity-cli", () => {
   const { _fallbackModelOptions } = require("../src/settings-view");
   const ids = _fallbackModelOptions("antigravity-cli").map((o) => o.id);
-  // agy 1.5.9 (2026-11-16) lists only Gemini 3.8 Flash.
-  assert.deepEqual(ids, ["gemini-3.8-flash"]);
+  // agy 1.5.25 (2026-12-07) lists only Gemini 4 Hydrogen.
+  assert.deepEqual(ids, ["gemini-4-hydrogen"]);
   // agy rejects these outright — offering them was a dead option.
   assert.ok(!ids.includes("gemini-3.5-flash-lite"));
   assert.ok(!ids.includes("gemini-3.1-pro-preview"));
@@ -131,16 +131,17 @@ test("model menu, toolbar and provider-switch reset agree on agy's subset", () =
   const { _resetModelForProvider } = require("../src/settings-view");
   assert.deepEqual(
     _modelOptionsForKind("antigravity-cli").map((o) => o.value),
-    ["gemini-3.8-flash"],
+    ["gemini-4-hydrogen"],
   );
-  // Persisted ids agy rejects, incl. gemini-3.7-flash (the Antigravity
-  // default before agy 1.5.9 dropped it): the runtime coerces each to
-  // gemini-3.8-flash, so the toolbar must say so and a provider switch must
+  // Persisted ids agy rejects, incl. the earlier Antigravity defaults
+  // gemini-3.7-flash (dropped by agy 1.5.9) and gemini-3.8-flash (dropped by
+  // agy 1.5.25, saved by every 2.13/2.14.0 user): the runtime coerces each to
+  // gemini-4-hydrogen, so the toolbar must say so and a provider switch must
   // pick it.
-  for (const model of ["gemini-3.7-flash", "gemini-3.5-flash-lite"]) {
+  for (const model of ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash-lite"]) {
     const settings = { providerPreference: "antigravity-cli", model };
-    assert.match(modelButtonText(settings), /Gemini 3\.8 Flash/, model);
-    assert.equal(_resetModelForProvider({ settings }), "gemini-3.8-flash", model);
+    assert.match(modelButtonText(settings), /Gemini 4 Hydrogen/, model);
+    assert.equal(_resetModelForProvider({ settings }), "gemini-4-hydrogen", model);
   }
 });
 
@@ -167,4 +168,44 @@ test("extraProcessArgsByProvider accepts antigravity-cli as a valid key", () => 
     src, /KNOWN_PROVIDER_KINDS[\s\S]{0,240}"antigravity-cli"/,
     "a per-provider extraArgs bucket keyed antigravity-cli must not be rejected as a typo",
   );
+});
+
+// 2.14.1 fallback (c): gemini-4-hydrogen is left out of the Google API menu
+// until its API id is probed. A saved Hydrogen (e.g. carried over from
+// Antigravity) still runs as Hydrogen on the Google API, so the toolbar must
+// name it, as it does every model hidden from the menu, not claim the default.
+test("Google API: a saved Gemini 4 Hydrogen, out of the API menu, is named in the toolbar", () => {
+  const { modelButtonText } = require("../src/chat-view");
+  const text = modelButtonText({ providerPreference: "google-api", googleApiKey: "AIza-test", model: "gemini-4-hydrogen" });
+  assert.match(text, /gemini-4-hydrogen/);
+  assert.doesNotMatch(text, /3\.7 Flash/);
+});
+
+// 2.14.1 QA L4: Hydrogen is out of every Google API and Gemini CLI list, not only the
+// Default-model row: the toolbar menu and the Fallback-model picker too.
+test("Google API and Gemini CLI: Hydrogen is in no model list, the toolbar names a saved one", () => {
+  const { _modelOptionsForKind, modelButtonText } = require("../src/chat-view");
+  const { _fallbackModelOptions } = require("../src/settings-view");
+  for (const kind of ["google-api", "gemini-cli"]) {
+    const menu = _modelOptionsForKind(kind).map((o) => o.value);
+    const fallback = _fallbackModelOptions(kind).map((o) => o.id);
+    assert.ok(!menu.includes("gemini-4-hydrogen"), `${kind} model menu: ${menu}`);
+    assert.ok(!fallback.includes("gemini-4-hydrogen"), `${kind} fallback picker: ${fallback}`);
+    assert.ok(menu.includes("gemini-3.8-flash"), `${kind} keeps 3.8 Flash: ${menu}`);
+  }
+  const text = modelButtonText({ providerPreference: "gemini-cli", model: "gemini-4-hydrogen" });
+  assert.match(text, /gemini-4-hydrogen/);
+});
+
+// 2.14.1 QA L3, a decision pinned: a user who picks Hydrogen on Antigravity and then switches
+// the provider to the Google API or Gemini CLI lands on the Google default (3.7 Flash, same
+// price), not their earlier 3.8 Flash, until Hydrogen's API id is probed and it joins that menu.
+test("switching from Antigravity's Hydrogen to the Google API or Gemini CLI resets to the Google default", () => {
+  const { _resetModelForProvider } = require("../src/settings-view");
+  for (const settings of [
+    { providerPreference: "google-api", googleApiKey: "AIza-test", model: "gemini-4-hydrogen" },
+    { providerPreference: "gemini-cli", model: "gemini-4-hydrogen" },
+  ]) {
+    assert.equal(_resetModelForProvider({ settings }), "gemini-3.7-flash", settings.providerPreference);
+  }
 });

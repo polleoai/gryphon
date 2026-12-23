@@ -17,7 +17,7 @@ import { GryphonChatView } from "./chat-view";
 // delegates its shared render helpers to the same module for a single source.
 import { renderGryphonSettings, renderSectionHeading, descToTooltip, renderUnconfirmedSecurityRow } from "./settings-view";
 import * as securityUi from "./security-settings";
-import { DEFAULT_SETTINGS, MODEL_ALIAS_MIGRATION, MODEL_RETIREMENT_MIGRATION, DEFAULT_PROTECTED_PATHS, DEFAULT_PROTECTED_COMMANDS } from "./constants";
+import { DEFAULT_SETTINGS, MODEL_ALIAS_MIGRATION, MODEL_RETIREMENT_MIGRATION, retirementNoticeFor, DEFAULT_PROTECTED_PATHS, DEFAULT_PROTECTED_COMMANDS } from "./constants";
 import { SkillRegistry } from "./skills";
 import {
   isObsidianRestApiUrl,
@@ -2178,11 +2178,41 @@ class GryphonPlugin extends Plugin {
    * @param changes  output of _migrateRetiredModels — each entry is
    *                 { key: "model" | "fallbackModel", from, to } (raw ids).
    */
-  _describeModelRetirement(_changes: Array<{ key: string; from: string; to: string }>): string | null {
-    // Silent for now, matching the legacy alias migration. Open question
-    // (owner's call): announce the switch — e.g. louder for a removed id
-    // than a hidden one — at the cost of an upgrade-time Notice.
-    return null;
+  _describeModelRetirement(changes: Array<{ key: string; from: string; to: string }>): string | null {
+    // #47: announce only the migrations the registry flags (successor costs
+    // more, has a smaller context, or the old price is gone); the cheaper
+    // moves stay silent (owner rulings "A" and "1.", 2026-11-20).
+    const lines: string[] = [];
+    for (const c of changes) {
+      const n = retirementNoticeFor(c.from);
+      if (n) lines.push(this._formatRetirementNotice(c, n));
+    }
+    return lines.length > 0 ? lines.join("\n") : null;
+  }
+
+  /**
+   * #47: one Notice line. Says "costs more" only when it does, and names a
+   * smaller context window when the registry records both sizes; otherwise
+   * it states the prices without a judgement.
+   */
+  _formatRetirementNotice(
+    c: { key: string; from: string },
+    n: { toLabel: string; was: { input: number; output: number }; now: { input: number; output: number };
+         wasContext: number | null; nowContext: number | null },
+  ): string {
+    const usd = (x: number) => `$${x.toFixed(2)}`;
+    const which = c.key === "fallbackModel" ? "fallback model" : "model";
+    const pricier = n.now.input > n.was.input || n.now.output > n.was.output;
+    const prices = `${usd(n.was.input)} / ${usd(n.was.output)} -> ${usd(n.now.input)} / ${usd(n.now.output)} ` +
+      `per million input / output tokens`;
+    const parts = [`Gryphon: your ${which} ${c.from} was retired and now uses ${n.toLabel}`,
+      pricier ? `, which costs more: ${prices}.` : `. Price: ${prices}.`];
+    if (n.wasContext != null && n.nowContext != null && n.nowContext < n.wasContext) {
+      parts.push(` Its context window is smaller: ${n.wasContext.toLocaleString("en-US")} -> ` +
+        `${n.nowContext.toLocaleString("en-US")} tokens.`);
+    }
+    parts.push(" Pick another model in settings if you prefer.");
+    return parts.join("");
   }
 
   /**

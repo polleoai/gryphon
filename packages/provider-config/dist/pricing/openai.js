@@ -5,17 +5,12 @@
  * Public API preserved exactly for back-compat with v1.x callers
  * (provider-runtime's openai-api provider, plugin settings UI).
  *
- * gpt-5.5 long-context multiplier (prompts > 272K input tokens are
- * priced at 2× input / 1.5× output for the full session) is NOT modeled
- * here — see registry.js banner. Flat rate applies for typical <272K
- * prompts.
+ * Long-context tiers (prompts > 272K input tokens) come from the registry's
+ * `longContext` and are applied per request by computeCost (#46).
  *
- * The `cached_input` field is tracked **separately** for telemetry but
- * the v1.2 cost calculator bills cached tokens at the full input rate.
- * Per the design-spec open-question decision, we hold the discount in
- * reserve until OpenAI's public pricing for prompt-cache hits is stable
- * across SKUs. Once formalized, switch the cost calculator to apply the
- * cached_input rate without changing the table shape.
+ * Cached prompt tokens pay the model's `cached_input` rate (#59; OpenAI
+ * lists a cached rate for every model). Until #59 they paid the full input
+ * rate, the v1.2 decision taken before those rates were published.
  */
 var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
     if (k2 === undefined) k2 = k;
@@ -55,6 +50,7 @@ exports.CODEX_CLI_DEFAULT_MODEL = exports.CODEX_CLI_SUPPORTED_MODELS = exports.D
 exports.resolveModel = resolveModel;
 exports.coerceToVendorModel = coerceToVendorModel;
 exports.priceFor = priceFor;
+exports.ratesFor = ratesFor;
 exports.computeCost = computeCost;
 exports.getModelDropdownOptions = getModelDropdownOptions;
 exports.getCodexCliModelDropdownOptions = getCodexCliModelDropdownOptions;
@@ -140,6 +136,12 @@ exports.CODEX_CLI_SUPPORTED_MODELS = CODEX_CLI_SUPPORTED_MODELS;
 function priceFor(modelId) {
     return MODEL_PRICES[modelId] || MODEL_PRICES._default;
 }
+// #46: the rates one request pays: the long-context tier when the prompt is
+// over its threshold, else the standard rates.
+function ratesFor(modelId, promptTokens) {
+    const lc = registry.longContextFor(modelId, "openai");
+    return lc && promptTokens > lc.above ? lc.pricing : priceFor(modelId);
+}
 /**
  * Compute USD cost for a single completion given OpenAI's token-usage block.
  *
@@ -150,20 +152,25 @@ function priceFor(modelId) {
  *     prompt_tokens_details?: { cached_tokens?: number },
  *   }
  *
- * Cached tokens are billed at full input rate per the v1.2 design decision.
- * `cachedTokens` is returned in the breakdown for UI/telemetry transparency.
+ * `prompt_tokens` includes the cached tokens: those pay `cached_input`
+ * (#59), the rest `input`. `cachedTokens` is returned in the breakdown.
  *
  * @returns {{ cost: number, breakdown: { input: number, output: number, cachedTokens: number } }}
  */
 function computeCost(usage, modelId) {
     if (!usage)
         return { cost: 0, breakdown: { input: 0, output: 0, cachedTokens: 0 } };
-    const p = priceFor(modelId);
     const inputTokens = _finite(usage.prompt_tokens);
+    // #46: per-request prompt-size tier; over it, the whole request pays it.
+    const p = ratesFor(modelId, inputTokens);
     const outputTokens = _finite(usage.completion_tokens);
     const ptd = usage.prompt_tokens_details;
     const cachedTokens = _finite(ptd && ptd.cached_tokens);
-    const inputCost = (inputTokens / 1_000_000) * p.input; // cached billed at full rate (v1.2 decision)
+    // #59: cached tokens are part of prompt_tokens; capped at it so a bad
+    // usage block can't make the uncached share negative.
+    const cached = Math.min(cachedTokens, inputTokens);
+    const inputCost = ((inputTokens - cached) / 1_000_000) * p.input +
+        (cached / 1_000_000) * (p.cached_input ?? p.input);
     const outputCost = (outputTokens / 1_000_000) * p.output;
     return {
         cost: inputCost + outputCost,

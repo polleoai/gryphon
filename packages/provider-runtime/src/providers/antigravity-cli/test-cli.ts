@@ -70,7 +70,8 @@ interface ProbeEvent {
   result?: { status?: string; response?: unknown };
 }
 
-function testCli(antigravityPath: unknown): Promise<CliTestResult> {
+// #51: `timeoutMs` lets live-cli-probe set the limit from measured latency.
+function testCli(antigravityPath: unknown, { timeoutMs = _LIVENESS_TIMEOUT_MS }: { timeoutMs?: number } = {}): Promise<CliTestResult> {
   return new Promise<CliTestResult>((resolve) => {
     if (!antigravityPath || typeof antigravityPath !== "string") {
       resolve({ ok: false, message: "No Antigravity CLI path configured." });
@@ -150,7 +151,7 @@ function testCli(antigravityPath: unknown): Promise<CliTestResult> {
       });
     });
 
-    setTimeoutFn(() => finish({ ok: false, message: `Antigravity CLI timed out (${_LIVENESS_TIMEOUT_MS / 1000}s) waiting for a completion.` }), _LIVENESS_TIMEOUT_MS);
+    setTimeoutFn(() => finish({ ok: false, message: `Antigravity CLI timed out (${timeoutMs / 1000}s) waiting for a completion.` }), timeoutMs);
   });
 }
 
@@ -182,4 +183,4 @@ function _extractAssistantText(stdout: string): string {
   return (resultResponse !== null ? resultResponse : accumulated).trim();
 }
 
-export { testCli };
+export { testCli, _LIVENESS_TIMEOUT_MS as LIVENESS_TIMEOUT_MS };

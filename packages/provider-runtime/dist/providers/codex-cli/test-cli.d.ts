@@ -19,10 +19,13 @@
  *
  * Returns { ok, message } with a user-facing message either way.
  */
+declare const _LIVENESS_TIMEOUT_MS = 30000;
 /** Result of a liveness probe: never throws, always settles. */
 interface CliTestResult {
     ok: boolean;
     message: string;
 }
-declare function testCli(codexPath: unknown): Promise<CliTestResult>;
-export { testCli };
+declare function testCli(codexPath: unknown, { timeoutMs }?: {
+    timeoutMs?: number;
+}): Promise<CliTestResult>;
+export { testCli, _LIVENESS_TIMEOUT_MS as LIVENESS_TIMEOUT_MS };

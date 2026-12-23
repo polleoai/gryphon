@@ -20,10 +20,13 @@
  * liveness probe with a 6-word prompt, where a stateless single call is the
  * correct shape and a persistent session would be strictly worse.
  */
+declare const _LIVENESS_TIMEOUT_MS = 45000;
 /** Result of a liveness probe: never throws, always settles. */
 interface CliTestResult {
     ok: boolean;
     message: string;
 }
-declare function testCli(claudePath: unknown): Promise<CliTestResult>;
-export { testCli };
+declare function testCli(claudePath: unknown, { timeoutMs }?: {
+    timeoutMs?: number;
+}): Promise<CliTestResult>;
+export { testCli, _LIVENESS_TIMEOUT_MS as LIVENESS_TIMEOUT_MS };

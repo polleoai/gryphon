@@ -55,6 +55,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.LIVENESS_TIMEOUT_MS = void 0;
 exports.testCli = testCli;
 // Bound the ambient timer to a module-local: these run in both the Obsidian
 // renderer and headless Node paths, where `window` is unavailable.
@@ -68,8 +69,10 @@ const os = __importStar(require("os"));
 const utils_1 = require("../../utils");
 const subprocess_registry_1 = require("../../subprocess-registry");
 const _LIVENESS_TIMEOUT_MS = 45000; // CC cold start is slower than the others
+exports.LIVENESS_TIMEOUT_MS = _LIVENESS_TIMEOUT_MS;
 const _LIVENESS_PROMPT = "Reply with exactly the single word OK and nothing else.";
-function testCli(claudePath) {
+// #51: `timeoutMs` lets live-cli-probe set the limit from measured latency.
+function testCli(claudePath, { timeoutMs = _LIVENESS_TIMEOUT_MS } = {}) {
     return new Promise((resolve) => {
         if (!claudePath || typeof claudePath !== "string") {
             resolve({ ok: false, message: "No Claude Code CLI path configured." });
@@ -158,7 +161,7 @@ function testCli(claudePath) {
                     : `Claude Code CLI returned exit code ${code}. ${tail}`,
             });
         });
-        timer = setTimeoutFn(() => finish({ ok: false, message: `Claude Code CLI timed out (${_LIVENESS_TIMEOUT_MS / 1000}s) waiting for a completion.` }), _LIVENESS_TIMEOUT_MS);
+        timer = setTimeoutFn(() => finish({ ok: false, message: `Claude Code CLI timed out (${timeoutMs / 1000}s) waiting for a completion.` }), timeoutMs);
     });
 }
 /**

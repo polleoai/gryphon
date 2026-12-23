@@ -51,7 +51,8 @@ interface ProbeEvent {
   result?: unknown;
 }
 
-function testCli(claudePath: unknown): Promise<CliTestResult> {
+// #51: `timeoutMs` lets live-cli-probe set the limit from measured latency.
+function testCli(claudePath: unknown, { timeoutMs = _LIVENESS_TIMEOUT_MS }: { timeoutMs?: number } = {}): Promise<CliTestResult> {
   return new Promise<CliTestResult>((resolve) => {
     if (!claudePath || typeof claudePath !== "string") {
       resolve({ ok: false, message: "No Claude Code CLI path configured." });
@@ -140,8 +141,8 @@ function testCli(claudePath: unknown): Promise<CliTestResult> {
     });
 
     timer = setTimeoutFn(
-      () => finish({ ok: false, message: `Claude Code CLI timed out (${_LIVENESS_TIMEOUT_MS / 1000}s) waiting for a completion.` }),
-      _LIVENESS_TIMEOUT_MS,
+      () => finish({ ok: false, message: `Claude Code CLI timed out (${timeoutMs / 1000}s) waiting for a completion.` }),
+      timeoutMs,
     );
   });
 }
@@ -177,4 +178,4 @@ function _extractAssistantText(stdout: string): string {
   return (resultText !== null ? resultText : accumulated).trim();
 }
 
-export { testCli };
+export { testCli, _LIVENESS_TIMEOUT_MS as LIVENESS_TIMEOUT_MS };

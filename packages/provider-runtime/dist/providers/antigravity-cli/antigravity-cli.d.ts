@@ -71,7 +71,8 @@
  *     the same conversation, with step_index continuing from where the
  *     prior turn left off) — this is no longer speculative.
  *   - Effort: agy 1.5.9 (self-updated 2026-11-16) names effort in the model
- *     id (`gemini-3.8-flash-low|medium|high`) and REJECTS `--effort` for
+ *     id (`gemini-3.8-flash-low|medium|high`; agy 1.5.25:
+ *     `gemini-4-hydrogen-low|medium|high|xhigh`) and REJECTS `--effort` for
  *     those models ("--effort is not supported for model ..."); earlier agy
  *     required `--effort` with bare Gemini ids, and always rejected it for
  *     Claude ids. `_buildArgs` therefore never sends `--effort`: a registry
@@ -143,10 +144,10 @@
  *
  * `usage` field names differ from gemini-cli's `stats`: `cached` becomes
  * `cache_read_tokens`, and `thinking_tokens` is a new field gemini-cli's
- * `stats` shape doesn't have (folded into computeCost's existing
- * candidatesTokenCount mapping below rather than tracked separately,
- * since @polleoai/gryphon-provider-config's google pricing table has no
- * thinking-token-specific rate).
+ * `stats` shape doesn't have. Thinking is billed at the output rate and is
+ * NOT inside `output_tokens` (agy prints total = input + output + thinking),
+ * so it is priced as computeCost's thoughtsTokenCount, together with any
+ * other tokens `total_tokens` holds beyond input + output.
  */
 import type { ChildProcessByStdio } from "child_process";
 import type { Readable } from "stream";
@@ -203,7 +204,9 @@ type AgyProc = ChildProcessByStdio<null, Readable, Readable>;
 interface AgyUsage {
     input_tokens?: number;
     output_tokens?: number;
+    thinking_tokens?: number;
     cache_read_tokens?: number;
+    total_tokens?: number;
 }
 /** A `step_update` payload (only the fields read here). */
 interface AgyStepUpdate {
@@ -344,6 +347,13 @@ declare class AntigravityCliProvider {
     _processEvent(raw: AgyEvent | null): void;
     _handleStderr(data: Buffer | string): void;
     _handleClose(code: number | null): void;
+    _keepReportedCost(): void;
+    _mappedUsage(u: AgyUsage): {
+        promptTokenCount: number;
+        candidatesTokenCount: number;
+        thoughtsTokenCount: number;
+        cachedContentTokenCount: number;
+    };
     _handleProcessError(err: Error): void;
     abort(): void;
     isAlive(): boolean;

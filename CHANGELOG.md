@@ -4,6 +4,46 @@ All notable changes to the Gryphon Obsidian plugin are documented here. Format f
 
 > **Project history:** This plugin was originally developed as **Hermes** through pre-1.0 milestones and was briefly published under that name at v1.0.0. It was renamed to **Gryphon** in 2026-04 to avoid confusion with the unrelated Hermes agentic system. The Gryphon v1.0.0 release is the same code as the Hermes v1.0.0 release with a name change. CHANGELOG entries below referencing "Hermes" reflect what the project was called at the time of those releases.
 
+## [2.14.1] — 2026-12-23
+
+Antigravity works again, Gryphon finds the current Claude Code on a Mac, and cost estimates follow each model's real price. There is no public 2.14.0: everything planned for it is in this release.
+
+### Things to know
+
+- **Some saved models were switched to a model that costs more, without telling you.** When a model leaves Gryphon's menu, Gryphon moves a saved choice of it to its successor. Earlier releases did this silently. These moves switched you to a model with a higher price (USD per million input / output tokens):
+  - `o3` → GPT-6.1 Sol (`gpt-6.1-sol`): $2.00 / $8.00 → $2.00 / $10.00
+  - `o3-mini` → GPT-6.1 Sol (`gpt-6.1-sol`): $1.10 / $4.40 → $2.00 / $10.00
+  - `o4-mini` → GPT-5.6 Terra (`gpt-5.6-terra`): $1.10 / $4.40 → $2.00 / $12.00
+  - `gpt-5` → GPT-6.1 Sol (`gpt-6.1-sol`): $1.25 / $10.00 → $2.00 / $10.00
+  - `gpt-5-mini` → GPT-5.6 Terra (`gpt-5.6-terra`): $0.25 / $2.00 → $2.00 / $12.00
+  - `gpt-4.1-nano` → GPT-6 Luna (`gpt-6-luna`): $0.10 / $0.40 → $0.10 / $0.50
+  - `gpt-5.4-mini` → GPT-5.6 Terra (`gpt-5.6-terra`): $0.75 / $4.50 → $2.00 / $12.00
+  - `gpt-4.1` → GPT-6.1 Sol (`gpt-6.1-sol`): $2.00 / $8.00 → $2.00 / $10.00
+  - `gemini-3-flash-preview` → Gemini 3.7 Flash (`gemini-3.7-flash`): $0.50 / $3.00 → $1.50 / $7.50
+  - `gemini-2.5-flash` → Gemini 3.7 Flash (`gemini-3.7-flash`): $0.30 / $2.50 → $1.50 / $7.50
+  - `gemini-2.5-pro` → Gemini 3.1 Pro (`gemini-3.1-pro-preview`): $1.25 / $10.00 → $2.00 / $12.00
+  - `gemini-3.1-flash-lite` → Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`): $0.25 / $1.50 → $0.30 / $2.50
+  - `gemini-2.5-flash-lite` → Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`): $0.10 / $0.40 → $0.30 / $2.50
+
+  Gryphon now shows a one-time notice when a move like this happens, with both prices. If you were already switched, pick another model in settings if you prefer. Moves to a model that costs the same or less, with the same or a larger context window (for example, the Claude models), stay silent.
+
+### Fixed
+
+- **Antigravity can send again.** Antigravity's command-line tool updates itself, and version 1.5.25 (December 7) replaced its models with Gemini 4 Hydrogen. Gryphon 2.13.0 and 2.13.1 asked it for Gemini 3.8 Flash, which it no longer offers, so every Antigravity send failed. Gryphon now uses Gemini 4 Hydrogen in Antigravity mode, and a saved Gemini 3.8 Flash choice there moves to it, in the toolbar and in settings. Your effort setting (low, medium, high) carries over. Cost estimates use Google's list price of $1.50 / $7.50 per million input / output tokens. For now Gemini 4 Hydrogen is offered in Antigravity mode only: it joins the Google API menu once Gryphon has confirmed it works there. The Google API menu is unchanged, Gemini 3.8 Flash included. This needs Antigravity 1.5.25 or later. Antigravity updates itself, but if your sends still fail after updating Gryphon, update Antigravity.
+- **Claude Code is found again on a Mac.** In December 2026, Claude Code's own Mac installer started placing its command-line tool inside an app bundle (seen from version 2.1.352). Gryphon 2.10.0 through 2.13.1 skips app bundles when it looks for Claude Code, so that it never opens the Claude desktop app by mistake, and so it skipped the current Claude Code too. If you had no other copy, Gryphon said Claude Code wasn't found. If an older copy was still installed, Gryphon used that one without saying so, and it could fail. Gryphon now recognizes Claude Code's own bundle, and still never opens the desktop app. If you can't update Gryphon yet, set **Claude Code path** in Gryphon's settings to the full path of `~/.local/bin/claude`, for example `/Users/you/.local/bin/claude`.
+- **Cost estimates for long prompts.** Some models charge a higher rate once a prompt passes a size limit: Claude Haiku 5.5 above 100K tokens, several GPT models above 272K, and Gemini Pro above 200K. Gryphon charged the lower rate at every size, so a long-prompt call could cost several times its estimate, and a spending cap could let it through. In API mode, each request is now priced at the rate for its own prompt size, and a turn that makes several requests costs the sum of them. Codex and the Gemini CLI report one total per turn, which is priced as a whole: that can read high, never low.
+- **A call that fails partway now counts what it spent.** When a call stopped partway, for example at its spending cap or on a dropped connection, the requests it had already made were left out of the provider's running cost, which apps that set a cap rely on. A later call under the same cap could then spend more than the cap allowed. They are now counted, for the Anthropic, OpenAI and Google APIs and for Codex, the Gemini CLI and Antigravity. Apps that set a cap may see a later call stop sooner after a failed one: that is the cap working. (The cost shown in Gryphon's chat still covers completed replies only.)
+- **Stopping a run only ever signals the run's own processes.** When Gryphon stops a command-line run (Stop, a settings change, or quitting Obsidian), it ends the run's whole process tree. If a run ever reported a missing or invalid process ID, that stop could have been sent to Obsidian's own process group, or on macOS and Linux to every process you own. Gryphon now signals only a valid child process ID. Nothing you run behaves differently.
+- **Apps that drive Claude Code through Gryphon's package can tell an unknown cost from $0.** When Claude Code reports no cost for a turn, the response now says the cost is unknown instead of reporting $0.
+- **Gemini thinking is now counted in cost estimates.** Gemini bills a model's thinking as output, but Gryphon priced only the visible answer. The Google API, Antigravity and the Gemini CLI all had this gap. A call that thought for a long time could cost many times its estimate, and a spending cap could miss it. Thinking is now priced at the output rate on all three.
+- **Cost estimates for cached prompts.** Reading a cached prompt is now priced at each model's own cached rate. Before, every Claude model used the same fraction of its input rate, and OpenAI and Google cached input was billed as fresh input. Estimates were too high, never too low. Antigravity's cached input stays at the full rate for now. Gemini 3.6–3.8 Flash are still estimated at their standard price, so they read high until Google's promotional price ends on 2026-12-31.
+- **API mode runs only the tools a request offers.** When Gryphon calls the Anthropic, OpenAI or Google API directly, it no longer runs a tool the model names but the request didn't offer. For example, a structured answer from a Claude model offers no file or shell tools. Permission modes and protected paths already applied to every tool. This adds a check before them.
+- **Structured answers from Claude models in API mode.** An answer cut off at the length limit now fails with Gryphon's structured-answer error, not a generic API error. A conversation that continues after a structured answer no longer fails on the next message. The context-size tooltip no longer compares two older Claude models.
+
+### Security
+
+- **A dependency update.** protobufjs, which Google's API client uses, moves from 7.6.5 to 7.6.6, which fixes two advisories (GHSA-vr58-973w-rrxh, GHSA-85hq-9rm8-3w8q).
+
 ## [2.13.1] — 2026-11-17
 
 A security fix for apps that set a spending cap on Gryphon.

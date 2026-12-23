@@ -26,6 +26,7 @@ import { translateSchemasToOpenAI } from "./tool-schema-translator";
 import {
   getActiveTools,
   executeTool,
+  refuseUnofferedTool,
 } from "../anthropic-api/tools/tool-registry";
 import { BudgetExceededError } from "../../budget-error";
 import { isKnownCost, usageKnown } from "../../budget-guard";
@@ -43,6 +44,8 @@ type OpenAIToolLoopContext = {
   computeIterationCost?: ((usage: OpenAIUsage) => number) | null;
   priorCumulativeCost?: number;
   _loopCost?: number;
+  // #80: each completed request's usage, shared as it arrives.
+  requestUsages?: unknown[];
   [key: string]: unknown;
 };
 
@@ -84,9 +87,17 @@ async function runOpenAIToolLoop({
     allowBash: true,
   }).map((t) => t.SCHEMA);
   const tools = translateSchemasToOpenAI(anthropicSchemas);
+  // Issue #48: dispatch only what this request offered.
+  const offeredNames = new Set(anthropicSchemas.map((t) => t.name));
 
   // OpenAI returns separate prompt/completion/cached counts per call;
   // we sum across iterations so the caller sees the full turn cost.
+  // #46: one usage per API request. Prompt-size price tiers apply per
+  // request, so the turn's cost is the sum of each request's cost, not the
+  // cost of the summed usage.
+  const requestUsages: OpenAIUsage[] = [];
+  // #80: the provider prices these if the send throws before the turn is priced.
+  if (ctx) ctx.requestUsages = requestUsages;
   const totalUsage = {
     prompt_tokens: 0,
     completion_tokens: 0,
@@ -163,6 +174,7 @@ async function runOpenAIToolLoop({
 
     // Aggregate usage
     const u: OpenAIUsage = completion.usage || {};
+    requestUsages.push(u); // #46: price each request on its own
     totalUsage.prompt_tokens += u.prompt_tokens || 0;
     totalUsage.completion_tokens += u.completion_tokens || 0;
     if (u.prompt_tokens_details && u.prompt_tokens_details.cached_tokens) {
@@ -226,7 +238,7 @@ async function runOpenAIToolLoop({
 
     // Stop reasons: "stop" (normal end), "length" (max_tokens), "tool_calls"
     if (choice.finish_reason !== "tool_calls") {
-      return { turnText, finalMessage, totalUsage, peakUsage, iterations };
+      return { turnText, finalMessage, totalUsage, peakUsage, requestUsages, iterations };
     }
 
     // Execute tool calls. Each call has shape:
@@ -235,7 +247,7 @@ async function runOpenAIToolLoop({
     if (toolCalls.length === 0) {
       // finish_reason said tool_calls but list is empty — defensive exit
       console.warn("[gryphon/openai] finish_reason=tool_calls with no tool_calls present");
-      return { turnText, finalMessage, totalUsage, peakUsage, iterations };
+      return { turnText, finalMessage, totalUsage, peakUsage, requestUsages, iterations };
     }
 
     for (const call of toolCalls) {
@@ -266,6 +278,12 @@ async function runOpenAIToolLoop({
         continue;
       }
 
+      // Issue #48: refuse at dispatch a tool this request didn't offer.
+      if (!name || !offeredNames.has(name)) {
+        history.push({ role: "tool", tool_call_id: call.id, content: serializeToolResultContent(refuseUnofferedTool(String(name))) });
+        continue;
+      }
+
       if (callbacks.onTool) callbacks.onTool(name);
       const result = await executeTool(name, input, ctx);
 
@@ -286,7 +304,7 @@ async function runOpenAIToolLoop({
       `Tool loop exceeded ${MAX_ITERATIONS} iterations — stopping. The model may be stuck in a tool loop.`,
     );
   }
-  return { turnText, finalMessage, totalUsage, peakUsage, iterations };
+  return { turnText, finalMessage, totalUsage, peakUsage, requestUsages, iterations };
 }
 
 /**

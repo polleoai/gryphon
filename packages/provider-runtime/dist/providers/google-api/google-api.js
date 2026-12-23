@@ -235,9 +235,11 @@ class GoogleProvider {
             const { cost } = computeCost(usage, this.resolvedModel);
             return cost;
         };
+        // #80: set once this turn's cost is in cumulativeCost.
+        let turnPriced = false;
         try {
             const client = await this._ensureClient();
-            const { turnText, finalMessage, totalUsage, peakUsage } = await (0, tool_loop_1.runGeminiToolLoop)({
+            const { turnText, finalMessage, totalUsage, peakUsage, requestUsages } = await (0, tool_loop_1.runGeminiToolLoop)({
                 client,
                 model: this.resolvedModel,
                 systemPrompt: GRYPHON_GEMINI_SYSTEM_PROMPT,
@@ -290,8 +292,12 @@ class GoogleProvider {
             if (hadProtectedDeny) {
                 this._needsHistoryReset = true;
             }
-            const { cost: turnCost } = computeCost(totalUsage, this.resolvedModel);
+            // #46: sum each request's cost (price tiers are per request).
+            const turnCost = Array.isArray(requestUsages) && requestUsages.length > 0
+                ? requestUsages.reduce((sum, u) => sum + computeCost(u, this.resolvedModel).cost, 0)
+                : computeCost(totalUsage, this.resolvedModel).cost;
             this.cumulativeCost += turnCost;
+            turnPriced = true;
             // Issue #31: contextTokens uses the LAST iteration's promptTokenCount
             // (peak window occupancy), not the cumulative sum. Each iteration's
             // promptTokenCount already includes the full `contents` history at
@@ -334,6 +340,15 @@ class GoogleProvider {
         catch (err) {
             this.activeStream = null;
             this.pending = false;
+            // #80: the requests this send made before it threw were billed; keep
+            // their cost in the running total (once: not if the turn was priced).
+            if (!turnPriced && Array.isArray(ctx.requestUsages)) {
+                for (const u of ctx.requestUsages) {
+                    const c = computeCost(u, this.resolvedModel).cost;
+                    if (Number.isFinite(c) && c > 0)
+                        this.cumulativeCost += c;
+                }
+            }
             this.history.length = historyCheckpoint;
             if (this.onError)
                 this.onError(this._formatError(err));

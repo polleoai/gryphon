@@ -38,6 +38,7 @@ exports.LIVE_COUNT_WARN_THRESHOLD = exports._registry = void 0;
 exports.managedSpawn = managedSpawn;
 exports.killProcessTree = killProcessTree;
 exports.killAll = killAll;
+exports._killAllSync = _killAllSync;
 exports.liveCount = liveCount;
 const child_process_1 = require("child_process");
 const IS_WINDOWS = process.platform === "win32";
@@ -56,6 +57,10 @@ let _handlersInstalled = false;
  */
 const LIVE_COUNT_WARN_THRESHOLD = 16;
 exports.LIVE_COUNT_WARN_THRESHOLD = LIVE_COUNT_WARN_THRESHOLD;
+// A pid that can't be one of our children is never signalled: process.kill(-0)/(0) reach the
+// CALLER's own process group, process.kill(-1) every process the user may signal, and pid 1 is
+// init/launchd. A child Gryphon spawned always has an integer pid above 1.
+function _isChildPid(pid) { return Number.isInteger(pid) && pid > 1; }
 /**
  * Kill a child process and its entire descendant tree. Idempotent: a
  * double-kill (or a kill of an already-exited child) is a no-op and never
@@ -71,7 +76,9 @@ exports.LIVE_COUNT_WARN_THRESHOLD = LIVE_COUNT_WARN_THRESHOLD;
  *          backstop.
  */
 function killProcessTree(child, signal = "SIGTERM") {
-    if (!child || child.pid == null)
+    // The pid is read once: a pid getter must not pass this check and then return 0.
+    const pid = child ? child.pid : undefined;
+    if (!child || !_isChildPid(pid))
         return;
     // H1: never signal a pgid/pid that may have been recycled. Node retains
     // `child.pid` after exit (it does NOT go null), so the delayed-SIGKILL
@@ -81,7 +88,6 @@ function killProcessTree(child, signal = "SIGTERM") {
     // nothing to kill, so bail.
     if (child.exitCode != null || child.signalCode != null)
         return;
-    const pid = child.pid;
     if (IS_WINDOWS) {
         try {
             // /T = tree, /F = force. Fire-and-forget; we don't await it.
@@ -134,7 +140,7 @@ function _killAllSync() {
     for (const entry of Array.from(_registry.values())) {
         const child = entry.child;
         const pid = child && child.pid;
-        if (pid == null)
+        if (!_isChildPid(pid))
             continue;
         // H1: skip already-exited children — their pgid may be recycled.
         if (child.exitCode != null || child.signalCode != null)
@@ -234,8 +240,9 @@ function managedSpawn(command, args, options = {}, meta = {}) {
         detached = options.detached === true;
     }
     const child = (0, child_process_1.spawn)(command, args, spawnOptions);
-    if (child && child.pid != null) {
-        const pid = child.pid;
+    const childPid = child ? child.pid : undefined;
+    if (child && _isChildPid(childPid)) {
+        const pid = childPid;
         _registry.set(pid, {
             child,
             label: meta.label || command,

@@ -50,9 +50,8 @@ test("computeCost includes cachedContentTokenCount in breakdown", () => {
     "gemini-2.5-flash",
   );
   assert.equal(r.breakdown.cachedTokens, 30_000);
-  // Cached tokens still billed at full input rate per v1.2 design (consistent
-  // with anthropic-api + openai-api).
-  assert.ok(r.cost > 0);
+  // #59: 70K uncached x $0.30 + 30K cached x $0.03, plus 1K output x $2.50.
+  assert.ok(Math.abs(r.cost - (70_000 * 0.30 + 30_000 * 0.03 + 1_000 * 2.50) / 1_000_000) < 1e-12, `got ${r.cost}`);
 });
 
 // Fix 3: MODEL_ALIAS IIFE collision guard

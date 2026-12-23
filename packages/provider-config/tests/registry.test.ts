@@ -199,9 +199,14 @@ test("no retired id is still offered in a dropdown", () => {
 });
 
 test("every hidden registry model has a retirement successor", () => {
-  // Hidden = in the registry (priced) but not in a dropdown. Without a
+  // Hidden = in the registry (priced) but in no menu at all. Without a
   // successor, a user pinned to it would run it under the default's label.
-  const shown = _dropdownIds();
+  // An `apiMenu: false` entry (Gemini 4 Hydrogen, 2.14.1) is shown on its
+  // subset CLI's menu, and the toolbar names it by its own id on the API
+  // paths, so it isn't hidden here (2.14.1-c gate, 12-14).
+  const shown = new Set(
+    ["anthropic", "openai", "google"].flatMap((v) => registry.dropdownFor(v, { includeApiHidden: true }).map((o) => o.id)),
+  );
   for (const m of registry.allModels()) {
     if (shown.has(m.id)) continue;
     assert.ok(registry.retiredModelSuccessor(m.id), `hidden ${m.id} has no successor`);
@@ -244,9 +249,24 @@ test("Codex ChatGPT-auth set keeps only ids verified on every probed client", ()
 
 test("antigravity-cli set is exactly the ids agy's catalog accepts", () => {
   const set = registry.antigravityCliSupportedModels();
-  // agy 1.5.9 (2026-11-16): only Gemini 3.8 Flash. scripts/cli-catalog-check.ts
-  // checks the ids actually sent against the live `agy models`.
-  assert.deepEqual([...set].sort(), ["gemini-3.8-flash"]);
+  // agy 1.5.25 (self-updated 2026-12-07): only Gemini 4 Hydrogen.
+  // scripts/cli-catalog-check.ts checks the ids actually sent against the live
+  // `agy models`.
+  assert.deepEqual([...set].sort(), ["gemini-4-hydrogen"]);
+});
+
+test("Gemini 4 Hydrogen is priced at Google's list rate and offered on Antigravity only", () => {
+  // aistudio.google.com/docs/pricing (Standard, paid tier, read 2026-12-08):
+  // $1.50 input, $7.50 output (incl. thinking), $0.075 caching (implicit only).
+  assert.deepEqual({ ...registry.priceFor("gemini-4-hydrogen", "google") }, { input: 1.50, output: 7.50, cached_input: 0.075 });
+  // The Google API id was never probed (2.14.1 review M1, fallback (c)): the
+  // Google API menu leaves it out until a live probe passes; the Antigravity
+  // menu, which agy's catalog backs, keeps it.
+  const api = new Map(registry.dropdownFor("google").map((o) => [o.id, o]));
+  assert.ok(!api.has("gemini-4-hydrogen"));
+  assert.ok(api.has("gemini-3.8-flash"), "the Google API path keeps Gemini 3.8 Flash");
+  const all = new Map(registry.dropdownFor("google", { includeApiHidden: true }).map((o) => [o.id, o]));
+  assert.equal(all.get("gemini-4-hydrogen")?.label, "Gemini 4 Hydrogen");
 });
 
 // ── 2026-11 lineup: Claude Fable 5.2 + Claude Haiku 5.5 ──────────────────
@@ -254,8 +274,8 @@ test("Fable 5.2 and Haiku 5.5 are offered, priced and sized", () => {
   const opts = new Map(registry.dropdownFor("anthropic").map((o) => [o.id, o]));
   assert.equal(opts.get("claude-fable-5-2")?.label, "Fable 5.2");
   assert.equal(opts.get("claude-haiku-5-5")?.label, "Haiku 5.5");
-  assert.deepEqual({ ...registry.priceFor("claude-fable-5-2", "anthropic") }, { input: 8.00, output: 40.00 });
-  assert.deepEqual({ ...registry.priceFor("claude-haiku-5-5", "anthropic") }, { input: 0.10, output: 0.50 });
+  assert.deepEqual({ ...registry.priceFor("claude-fable-5-2", "anthropic") }, { input: 8.00, output: 40.00, cached_input: 0.20 });
+  assert.deepEqual({ ...registry.priceFor("claude-haiku-5-5", "anthropic") }, { input: 0.10, output: 0.50, cached_input: 0.01 });
   assert.equal(registry.contextTokensFor("claude-fable-5-2"), 1_000_000);
   assert.equal(registry.contextTokensFor("claude-haiku-5-5"), 1_000_000);
 });

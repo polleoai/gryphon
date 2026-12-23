@@ -37,6 +37,8 @@ async function runGeminiToolLoop({ client, model, systemPrompt, history, ctx, ca
         allowWeb: true,
         allowBash: true,
     }).map((t) => t.SCHEMA);
+    // Issue #48: dispatch only what this request offered.
+    const offeredNames = new Set(anthropicSchemas.map((t) => t.name));
     // Gemini wants a single tools[] entry containing all functionDeclarations.
     const toolsConfig = anthropicSchemas.length > 0
         ? [(0, tool_schema_translator_1.translateSchemasToGemini)(anthropicSchemas)]
@@ -44,10 +46,17 @@ async function runGeminiToolLoop({ client, model, systemPrompt, history, ctx, ca
     // Aggregate token usage across iterations. Gemini's GenerateContentResponse
     // uses promptTokenCount / candidatesTokenCount; cachedContentTokenCount
     // surfaces when prompt-cache hits land.
+    // #46: one usage per API request (see the Anthropic loop).
+    const requestUsages = [];
+    // #80: the provider prices these if the send throws before the turn is priced.
+    if (ctx)
+        ctx.requestUsages = requestUsages;
     const totalUsage = {
         promptTokenCount: 0,
         candidatesTokenCount: 0,
         cachedContentTokenCount: 0,
+        thoughtsTokenCount: 0,
+        toolUsePromptTokenCount: 0,
     };
     // Issue #31: peak window occupancy = last iteration's promptTokenCount.
     // Gemini's promptTokenCount already includes the full `contents` history
@@ -126,9 +135,12 @@ async function runGeminiToolLoop({ client, model, systemPrompt, history, ctx, ca
         }
         // Aggregate usage from the final chunk that carried it.
         if (lastUsage) {
+            requestUsages.push(lastUsage); // #46: price each request on its own
             totalUsage.promptTokenCount += lastUsage.promptTokenCount || 0;
             totalUsage.candidatesTokenCount += lastUsage.candidatesTokenCount || 0;
             totalUsage.cachedContentTokenCount += lastUsage.cachedContentTokenCount || 0;
+            totalUsage.thoughtsTokenCount += lastUsage.thoughtsTokenCount || 0;
+            totalUsage.toolUsePromptTokenCount += lastUsage.toolUsePromptTokenCount || 0;
             // Issue #31: peak = last iteration's promptTokenCount (overwrite, not add).
             peakUsage.promptTokenCount = lastUsage.promptTokenCount || 0;
         }
@@ -215,7 +227,7 @@ async function runGeminiToolLoop({ client, model, systemPrompt, history, ctx, ca
                 // the response was clipped or filtered.
                 callbacks.onError(`Gemini stopped with finishReason=${lastFinishReason}.`);
             }
-            return { turnText, finalMessage, totalUsage, peakUsage, iterations };
+            return { turnText, finalMessage, totalUsage, peakUsage, requestUsages, iterations };
         }
         // Dispatch tool calls. Gryphon's executeTool returns Anthropic-shape
         // `{ content: [{type:"text", text}], isError }` — we serialize that
@@ -225,9 +237,16 @@ async function runGeminiToolLoop({ client, model, systemPrompt, history, ctx, ca
             const name = call.name;
             const input = call.args || {};
             const callId = call.id; // optional per Gemini contract; preserve when present
-            if (callbacks.onTool)
-                callbacks.onTool(name);
-            const result = await (0, tool_registry_1.executeTool)(name, input, ctx);
+            // Issue #48: refuse at dispatch a tool this request didn't offer.
+            let result;
+            if (offeredNames.has(name)) {
+                if (callbacks.onTool)
+                    callbacks.onTool(name);
+                result = await (0, tool_registry_1.executeTool)(name, input, ctx);
+            }
+            else {
+                result = (0, tool_registry_1.refuseUnofferedTool)(name);
+            }
             const responseObj = serializeToolResultAsGeminiResponse(result);
             const functionResponse = { name, response: responseObj };
             if (callId)
@@ -243,7 +262,7 @@ async function runGeminiToolLoop({ client, model, systemPrompt, history, ctx, ca
     if (callbacks.onError) {
         callbacks.onError(`Tool loop exceeded ${MAX_ITERATIONS} iterations — stopping. The model may be stuck in a tool loop.`);
     }
-    return { turnText, finalMessage, totalUsage, peakUsage, iterations };
+    return { turnText, finalMessage, totalUsage, peakUsage, requestUsages, iterations };
 }
 /**
  * Convert Gryphon's executeTool result (Anthropic-shape: `{ content: [...], isError }`)

@@ -5,15 +5,14 @@
  * (provider-runtime's google-api / gemini-cli providers, plugin settings UI).
  *
  * Some Gemini models tier pricing by prompt length (≤200K vs >200K input
- * tokens). For v1.2 we model the ≤200K rate — the typical Obsidian case.
- * The >200K multiplier is tracked as a follow-up.
+ * tokens): the registry's `longContext`, applied per request by computeCost
+ * (#46).
  *
  * Modality-specific pricing (audio inputs cost more on Flash-tier models)
  * is approximated at the text/image/video rate.
  *
- * The `cached_input` field is tracked separately for telemetry but the
- * v1.2 cost calculator bills cached tokens at the full input rate per
- * the design-spec decision (consistent with anthropic-api + openai-api).
+ * Cached prompt tokens pay the model's `cached_input` rate (#59); until
+ * #59 they paid the full input rate (the v1.2 decision).
  */
 interface ModelPricing {
     input: number;
@@ -49,6 +48,7 @@ declare function resolveModel(alias: string | null | undefined): string;
  */
 declare function coerceToVendorModel(alias: string | null | undefined): string;
 declare function priceFor(modelId: string): ModelPricing;
+declare function ratesFor(modelId: string, promptTokens: number): ModelPricing;
 /**
  * Compute USD cost for a single completion given Gemini's usage block.
  *
@@ -57,9 +57,19 @@ declare function priceFor(modelId: string): ModelPricing;
  *     promptTokenCount: number,
  *     candidatesTokenCount: number,
  *     cachedContentTokenCount?: number,
+ *     thoughtsTokenCount?: number,
+ *     toolUsePromptTokenCount?: number,
  *   }
  *
- * Cached tokens are billed at full input rate per v1.2 design decision.
+ * `promptTokenCount` includes the cached tokens: those pay `cached_input`
+ * (#59), the rest `input`. A thinking model's thoughts are billed as output
+ * and are reported apart from `candidatesTokenCount`.
+ * `toolUsePromptTokenCount` counts only the results of Google's own
+ * server-side tools (search grounding, code execution) fed back to the
+ * model: billed as input, outside `promptTokenCount`, and part of the
+ * prompt-size tier. Gryphon's own tool results are function responses in
+ * `contents`, so they are already inside `promptTokenCount`: never add them
+ * again.
  *
  * @returns {{ cost: number, breakdown: { input: number, output: number, cachedTokens: number } }}
  */
@@ -71,6 +81,7 @@ declare function computeCost(usage: Record<string, unknown> | null | undefined, 
         cachedTokens: number;
     };
 };
+/** The Google API (and Gemini CLI) menu: leaves out `apiMenu: false` entries. */
 declare function getModelDropdownOptions(): {
     id: string;
     label: string;
@@ -79,7 +90,7 @@ declare const ANTIGRAVITY_CLI_SUPPORTED_MODELS: Set<string>;
 declare const ANTIGRAVITY_CLI_DEFAULT_MODEL: string;
 /**
  * The `--model` value for an agy spawn of a resolved agy-supported model id
- * at a Gryphon effort: `gemini-3.8-flash` + "high" → `gemini-3.8-flash-high`.
+ * at a Gryphon effort: `gemini-4-hydrogen` + "high" → `gemini-4-hydrogen-high`.
  * Ids outside the agy-supported set (agy's own vocabulary) pass through.
  */
 declare function antigravityCliSpawnModel(modelId: string, effort?: string | null): string;
@@ -94,4 +105,4 @@ declare function getAntigravityCliModelDropdownOptions(): {
  * Gryphon only partly knows.
  */
 declare function coerceToAntigravityCliModel(alias: string | null | undefined): string;
-export { ANTIGRAVITY_CLI_SUPPORTED_MODELS, ANTIGRAVITY_CLI_DEFAULT_MODEL, getAntigravityCliModelDropdownOptions, coerceToAntigravityCliModel, antigravityCliSpawnModel, MODEL_PRICES, MODEL_ALIAS, DEFAULT_MODEL, resolveModel, coerceToVendorModel, priceFor, computeCost, getModelDropdownOptions, };
+export { ANTIGRAVITY_CLI_SUPPORTED_MODELS, ANTIGRAVITY_CLI_DEFAULT_MODEL, getAntigravityCliModelDropdownOptions, coerceToAntigravityCliModel, antigravityCliSpawnModel, MODEL_PRICES, MODEL_ALIAS, DEFAULT_MODEL, resolveModel, coerceToVendorModel, priceFor, ratesFor, computeCost, getModelDropdownOptions, };

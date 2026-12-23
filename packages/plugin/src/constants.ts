@@ -1009,6 +1009,8 @@ const MODEL_ALIAS_MIGRATION = _registry.legacyAliasMigrationFor("anthropic");
 // Retired model id → successor, all vendors. Applied at plugin load to
 // every persisted model field (see plugin.ts _migrateRetiredModels).
 const MODEL_RETIREMENT_MIGRATION = _registry.RETIRED_MODEL_MIGRATION;
+// #47: the one-time Notice data for a retired id, or null when it stays silent.
+const retirementNoticeFor = _registry.retirementNoticeFor;
 
 const EFFORTS = [
   { value: "low",    label: "Low",    desc: "Quick answers" },
@@ -1222,7 +1224,7 @@ export {
   TOOL_STATUS_CORE, DEFAULT_SETTINGS, DEFAULT_PROVIDER_PREFERENCE,
   DEFAULT_PROTECTED_PATHS, DEFAULT_PROTECTED_COMMANDS,
   PROTECTED_CATEGORIES,
-  MODELS, MODEL_ALIAS_MIGRATION, MODEL_RETIREMENT_MIGRATION, EFFORTS, PERMS, MODEL_CONTEXT, SLASH_COMMANDS,
+  MODELS, MODEL_ALIAS_MIGRATION, MODEL_RETIREMENT_MIGRATION, retirementNoticeFor, EFFORTS, PERMS, MODEL_CONTEXT, SLASH_COMMANDS,
   CC_BLOCKED_IN_STREAM_JSON, RESERVED_SKILL_NAMES, PROVIDER_PREFS, FALLBACK_PROVIDER_PREFS,
   visibleProviderPrefs,
   CONTEXT_WARN_PCT, CONTEXT_WARN_RESET_PCT, AUTO_COMPACT_SDK_THRESHOLD_PCT,

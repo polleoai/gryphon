@@ -56,7 +56,8 @@ interface ProbeEvent {
   delta?: unknown;
 }
 
-function testCli(geminiPath: unknown): Promise<CliTestResult> {
+// #51: `timeoutMs` lets live-cli-probe set the limit from measured latency.
+function testCli(geminiPath: unknown, { timeoutMs = _LIVENESS_TIMEOUT_MS }: { timeoutMs?: number } = {}): Promise<CliTestResult> {
   return new Promise<CliTestResult>((resolve) => {
     if (!geminiPath || typeof geminiPath !== "string") {
       resolve({ ok: false, message: "No Gemini CLI path configured." });
@@ -142,7 +143,7 @@ function testCli(geminiPath: unknown): Promise<CliTestResult> {
       });
     });
 
-    setTimeoutFn(() => finish({ ok: false, message: `Gemini CLI timed out (${_LIVENESS_TIMEOUT_MS / 1000}s) waiting for a completion.` }), _LIVENESS_TIMEOUT_MS);
+    setTimeoutFn(() => finish({ ok: false, message: `Gemini CLI timed out (${timeoutMs / 1000}s) waiting for a completion.` }), timeoutMs);
   });
 }
 
@@ -163,4 +164,4 @@ function _extractAssistantText(stdout: string): string {
   return text.trim();
 }
 
-export { testCli };
+export { testCli, _LIVENESS_TIMEOUT_MS as LIVENESS_TIMEOUT_MS };

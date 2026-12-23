@@ -53,6 +53,11 @@ const { computeCost, coerceToVendorModel } = gryphon_provider_config_1.pricing.g
 // The registry's default model id (typed loosely upstream).
 const DEFAULT_MODEL = gryphon_provider_config_1.pricing.google.DEFAULT_MODEL;
 exports.DEFAULT_MODEL = DEFAULT_MODEL;
+// Tokens in total_tokens beyond input + output (thoughts), never below 0.
+function geminiExtraOutputTokens(s) {
+    const n = (x) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? x : 0);
+    return Math.max(0, n(s.total_tokens) - n(s.input_tokens) - n(s.output_tokens));
+}
 /**
  * R43-7 review: only hooks that gate EVERY tool call justify yolo. A
  * store-guard FALLBACK (Protected Mode on, full checks down) protects only
@@ -770,6 +775,7 @@ class GeminiCliProvider {
         // pending promise, don't emit a second close-time error.
         if (this._failed) {
             this._failed = false;
+            this._keepReportedCost(); // #80: a failed turn's reported usage was billed
             return;
         }
         const resolve = this._currentResolve;
@@ -791,11 +797,7 @@ class GeminiCliProvider {
         if (code === 0 && this._lastStats) {
             // Map Gemini stream-json stats → google-api/pricing computeCost
             // shape (which expects GenerateContentResponse.usageMetadata).
-            const mappedUsage = {
-                promptTokenCount: this._lastStats.input_tokens || 0,
-                candidatesTokenCount: this._lastStats.output_tokens || 0,
-                cachedContentTokenCount: this._lastStats.cached || 0,
-            };
+            const mappedUsage = this._mappedUsage(this._lastStats);
             // Issue #53: stats without an input-token count is an unknown cost.
             const costUnknown = !(0, budget_guard_1.isKnownCost)(this._lastStats.input_tokens);
             const cost = costUnknown ? 0 : computeCost(mappedUsage, this.resolvedModel).cost;
@@ -814,6 +816,9 @@ class GeminiCliProvider {
             resolve(result);
             return;
         }
+        // #80: stats the CLI already reported were billed though the turn
+        // failed; keep them in the running total.
+        this._keepReportedCost();
         // Failure path.
         const stderr = (this._stderrTail || "").trim();
         // Stale-session recovery: Gemini emits "Error resuming session:
@@ -1067,6 +1072,26 @@ class GeminiCliProvider {
             this._handleClose(code); });
         proc.on("error", (err) => { if (forThis())
             this._handleProcessError(err); });
+    }
+    // #80: stats the CLI reported for a turn that then failed were billed; add
+    // them to the running total. Called once, from whichever failure exit runs.
+    _keepReportedCost() {
+        if (this._lastStats && (0, budget_guard_1.isKnownCost)(this._lastStats.input_tokens)) {
+            this.lastCumulativeCost += computeCost(this._mappedUsage(this._lastStats), this.resolvedModel).cost;
+        }
+        this._lastStats = null;
+    }
+    // Map Gemini stream-json stats → google-api/pricing computeCost shape
+    // (which expects GenerateContentResponse.usageMetadata).
+    _mappedUsage(s) {
+        return {
+            promptTokenCount: s.input_tokens || 0,
+            candidatesTokenCount: s.output_tokens || 0,
+            cachedContentTokenCount: s.cached || 0,
+            // A thinking model's thoughts are in total_tokens but not in
+            // output_tokens; Gemini bills them as output.
+            thoughtsTokenCount: geminiExtraOutputTokens(s),
+        };
     }
     _handleProcessError(err) {
         this.alive = false;

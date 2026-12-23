@@ -24,8 +24,8 @@
  *
  * Cost calculation: SDK reports prompt_tokens / completion_tokens /
  * prompt_tokens_details.cached_tokens; pricing.js computeCost() converts
- * to USD. Cached tokens are billed at full input rate per the v1.2 design
- * decision (track-but-don't-discount until OpenAI's pricing stabilizes).
+ * to USD. Cached tokens (a share of prompt_tokens) pay the model's
+ * cached_input rate (#59).
  */
 import type OpenAIClient from "openai";
 declare const resolveModel: typeof import("@polleoai/gryphon-provider-config/dist/pricing/openai").resolveModel, DEFAULT_MODEL: string;

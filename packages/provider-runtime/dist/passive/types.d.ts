@@ -46,6 +46,8 @@ export interface SendResponse {
     stop_reason: StopReason;
     usage: PassiveUsage;
     total_cost_usd: number;
+    /** Set when the CLI's result carried no usable total_cost_usd: the cost is unknown, not $0. */
+    costUnknown?: true;
     sessionId: string;
 }
 export interface PassiveSession {

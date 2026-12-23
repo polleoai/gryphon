@@ -23,6 +23,7 @@
  * Returns { ok, message } with a user-facing message either way.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.LIVENESS_TIMEOUT_MS = void 0;
 exports.testCli = testCli;
 // These run in both the Obsidian renderer and headless Node paths (CLI probes,
 // passive backend, hook/IPC subprocess) where `window` is unavailable, so bind
@@ -38,8 +39,10 @@ const child_process_1 = require("child_process");
 const utils_1 = require("../../utils");
 const subprocess_registry_1 = require("../../subprocess-registry");
 const _LIVENESS_TIMEOUT_MS = 30000;
+exports.LIVENESS_TIMEOUT_MS = _LIVENESS_TIMEOUT_MS;
 const _LIVENESS_PROMPT = "Reply with exactly the single word OK and nothing else.";
-function testCli(geminiPath) {
+// #51: `timeoutMs` lets live-cli-probe set the limit from measured latency.
+function testCli(geminiPath, { timeoutMs = _LIVENESS_TIMEOUT_MS } = {}) {
     return new Promise((resolve) => {
         if (!geminiPath || typeof geminiPath !== "string") {
             resolve({ ok: false, message: "No Gemini CLI path configured." });
@@ -124,7 +127,7 @@ function testCli(geminiPath) {
                     : `Gemini CLI returned exit code ${code}. ${tail}`,
             });
         });
-        setTimeoutFn(() => finish({ ok: false, message: `Gemini CLI timed out (${_LIVENESS_TIMEOUT_MS / 1000}s) waiting for a completion.` }), _LIVENESS_TIMEOUT_MS);
+        setTimeoutFn(() => finish({ ok: false, message: `Gemini CLI timed out (${timeoutMs / 1000}s) waiting for a completion.` }), timeoutMs);
     });
 }
 // Scan stream-json JSONL for assistant message text, accumulating deltas

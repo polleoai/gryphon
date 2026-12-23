@@ -367,7 +367,7 @@ test("F24-1 — empty turn followed by a successful send doesn't trip Gemini (hi
 
 // ---------- registry routing smoke ----------
 
-test("loop: unknown tool name reaches tool-registry's executeTool (proves no bypass)", async () => {
+test("loop: unknown tool name is refused at dispatch (#48), with a paired functionResponse", async () => {
   const client = new MockClient();
   client.queueResponse(functionCallTurn("RootKit", {}, "c-evil"));
   client.queueResponse({ chunks: [textChunk("ack", "STOP")] });
@@ -387,8 +387,7 @@ test("loop: unknown tool name reaches tool-registry's executeTool (proves no byp
   // from prepending "Error: " when echoing the content.)
   const fr = toolMsg.parts[0].functionResponse.response;
   assert.strictEqual(fr.success, false);
-  assert.match(fr.result || "", /Unknown tool/);
-  assert.match(fr.result || "", /RootKit/);
+  assert.match(fr.result || "", /'RootKit' is not available in this turn/);
 });
 
 process.on("exit", () => {

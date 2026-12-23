@@ -402,9 +402,9 @@ test("loop: executeTool is the dispatch point — Gryphon's existing security ra
   // Read-tool tests above succeeding with real file IO. If the loop
   // bypassed executeTool, those tests would fail.
   //
-  // This test additionally checks that an unknown tool name reaches
-  // tool-registry.executeTool and gets the standard "Unknown tool" error
-  // (which proves dispatch goes through the registry, not a bypass path).
+  // An unknown tool name is refused at dispatch (#48: a name outside this
+  // request's tools never reaches the registry); it still gets a paired tool
+  // message so the model isn't stuck.
   const client = new MockClient();
   client.queueResponse(chunkResp(null, "tool_calls", [{
     id: "call_evil",
@@ -420,8 +420,7 @@ test("loop: executeTool is the dispatch point — Gryphon's existing security ra
   });
 
   const toolMsg = history.find((m) => m.role === "tool");
-  assert.match(toolMsg.content, /Unknown tool/);
-  assert.match(toolMsg.content, /RootKit/);
+  assert.match(toolMsg.content, /'RootKit' is not available in this turn/);
 });
 
 // ---------- restore module resolver ----------

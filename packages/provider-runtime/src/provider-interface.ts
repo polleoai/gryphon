@@ -44,10 +44,12 @@
  *       result.text — JSON.stringify(result.json)
  *     Enforcement mechanism per provider:
  *       - openai-api:    response_format: { type: "json_schema", strict: true }
- *       - anthropic-api: tool-use coercion (forced tool whose input_schema is
- *                        the caller's schema). Throws Error with code
- *                        "STRUCTURED_OUTPUT_COERCION_FAILED" if the model
- *                        returns end_turn instead of invoking the forced tool.
+ *       - anthropic-api: tool-use coercion (the only tool offered, input_schema =
+ *                        the caller's schema, tool_choice "auto": forcing it
+ *                        returns a 400 on Fable 5.1/5.2, Opus 5.5 and Sonnet
+ *                        5.5). A reply that skips the tool is re-asked once;
+ *                        a second skip throws Error with code
+ *                        "STRUCTURED_OUTPUT_COERCION_FAILED".
  *       - google-api:    generationConfig.responseSchema
  *     CLI providers (claude-code, codex-cli, gemini-cli) support structuredOutput
  *     via L6.1 prompt-injection + parse + validate + retry. options.structuredOutput.maxRetries

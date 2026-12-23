@@ -104,8 +104,15 @@ type GeminiProc = ChildProcessByStdio<null, Readable, Readable>;
 interface GeminiStats {
   input_tokens?: number;
   output_tokens?: number;
+  total_tokens?: number;
   cached?: number;
   duration_ms?: number;
+}
+
+// Tokens in total_tokens beyond input + output (thoughts), never below 0.
+function geminiExtraOutputTokens(s: GeminiStats): number {
+  const n = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? x : 0);
+  return Math.max(0, n(s.total_tokens) - n(s.input_tokens) - n(s.output_tokens));
 }
 
 /** One `-o stream-json` stdout event (only the fields read here). */
@@ -885,6 +892,7 @@ class GeminiCliProvider {
     // pending promise, don't emit a second close-time error.
     if (this._failed) {
       this._failed = false;
+      this._keepReportedCost(); // #80: a failed turn's reported usage was billed
       return;
     }
 
@@ -908,11 +916,7 @@ class GeminiCliProvider {
     if (code === 0 && this._lastStats) {
       // Map Gemini stream-json stats → google-api/pricing computeCost
       // shape (which expects GenerateContentResponse.usageMetadata).
-      const mappedUsage = {
-        promptTokenCount: this._lastStats.input_tokens || 0,
-        candidatesTokenCount: this._lastStats.output_tokens || 0,
-        cachedContentTokenCount: this._lastStats.cached || 0,
-      };
+      const mappedUsage = this._mappedUsage(this._lastStats);
       // Issue #53: stats without an input-token count is an unknown cost.
       const costUnknown = !isKnownCost(this._lastStats.input_tokens);
       const cost = costUnknown ? 0 : computeCost(mappedUsage, this.resolvedModel).cost;
@@ -931,6 +935,10 @@ class GeminiCliProvider {
       resolve(result);
       return;
     }
+
+    // #80: stats the CLI already reported were billed though the turn
+    // failed; keep them in the running total.
+    this._keepReportedCost();
 
     // Failure path.
     const stderr = (this._stderrTail || "").trim();
@@ -1177,6 +1185,28 @@ class GeminiCliProvider {
     proc.stderr.on("data", (data: Buffer) => { if (forThis()) this._handleStderr(data); });
     proc.on("close", (code: number | null) => { if (forThis()) this._handleClose(code); });
     proc.on("error", (err: Error) => { if (forThis()) this._handleProcessError(err); });
+  }
+
+  // #80: stats the CLI reported for a turn that then failed were billed; add
+  // them to the running total. Called once, from whichever failure exit runs.
+  _keepReportedCost() {
+    if (this._lastStats && isKnownCost(this._lastStats.input_tokens)) {
+      this.lastCumulativeCost += computeCost(this._mappedUsage(this._lastStats), this.resolvedModel).cost;
+    }
+    this._lastStats = null;
+  }
+
+  // Map Gemini stream-json stats → google-api/pricing computeCost shape
+  // (which expects GenerateContentResponse.usageMetadata).
+  _mappedUsage(s: GeminiStats) {
+    return {
+      promptTokenCount: s.input_tokens || 0,
+      candidatesTokenCount: s.output_tokens || 0,
+      cachedContentTokenCount: s.cached || 0,
+      // A thinking model's thoughts are in total_tokens but not in
+      // output_tokens; Gemini bills them as output.
+      thoughtsTokenCount: geminiExtraOutputTokens(s),
+    };
   }
 
   _handleProcessError(err: Error) {

@@ -5,15 +5,14 @@
  * (provider-runtime's google-api / gemini-cli providers, plugin settings UI).
  *
  * Some Gemini models tier pricing by prompt length (≤200K vs >200K input
- * tokens). For v1.2 we model the ≤200K rate — the typical Obsidian case.
- * The >200K multiplier is tracked as a follow-up.
+ * tokens): the registry's `longContext`, applied per request by computeCost
+ * (#46).
  *
  * Modality-specific pricing (audio inputs cost more on Flash-tier models)
  * is approximated at the text/image/video rate.
  *
- * The `cached_input` field is tracked separately for telemetry but the
- * v1.2 cost calculator bills cached tokens at the full input rate per
- * the design-spec decision (consistent with anthropic-api + openai-api).
+ * Cached prompt tokens pay the model's `cached_input` rate (#59); until
+ * #59 they paid the full input rate (the v1.2 decision).
  */
 
 import * as registry from "../registry";
@@ -29,6 +28,10 @@ interface ModelPricing {
 // Guard against NaN / Infinity token counts (see anthropic.js for rationale).
 function _finite(n: unknown): number {
   return (typeof n === "number" && Number.isFinite(n)) ? n : 0;
+}
+// A token count that only ever adds cost: anything but a finite count >= 0 is 0.
+function _count(n: unknown): number {
+  return Math.max(0, _finite(n));
 }
 
 // Derive MODEL_PRICES object keyed by model id (back-compat shape).
@@ -105,6 +108,13 @@ function priceFor(modelId: string): ModelPricing {
   return MODEL_PRICES[modelId] || MODEL_PRICES._default;
 }
 
+// #46: the rates one request pays: the long-context tier when the prompt is
+// over its threshold, else the standard rates.
+function ratesFor(modelId: string, promptTokens: number): ModelPricing {
+  const lc = registry.longContextFor(modelId, "google");
+  return lc && promptTokens > lc.above ? lc.pricing : priceFor(modelId);
+}
+
 /**
  * Compute USD cost for a single completion given Gemini's usage block.
  *
@@ -113,20 +123,37 @@ function priceFor(modelId: string): ModelPricing {
  *     promptTokenCount: number,
  *     candidatesTokenCount: number,
  *     cachedContentTokenCount?: number,
+ *     thoughtsTokenCount?: number,
+ *     toolUsePromptTokenCount?: number,
  *   }
  *
- * Cached tokens are billed at full input rate per v1.2 design decision.
+ * `promptTokenCount` includes the cached tokens: those pay `cached_input`
+ * (#59), the rest `input`. A thinking model's thoughts are billed as output
+ * and are reported apart from `candidatesTokenCount`.
+ * `toolUsePromptTokenCount` counts only the results of Google's own
+ * server-side tools (search grounding, code execution) fed back to the
+ * model: billed as input, outside `promptTokenCount`, and part of the
+ * prompt-size tier. Gryphon's own tool results are function responses in
+ * `contents`, so they are already inside `promptTokenCount`: never add them
+ * again.
  *
  * @returns {{ cost: number, breakdown: { input: number, output: number, cachedTokens: number } }}
  */
 function computeCost(usage: Record<string, unknown> | null | undefined, modelId: string) {
   if (!usage) return { cost: 0, breakdown: { input: 0, output: 0, cachedTokens: 0 } };
-  const p = priceFor(modelId);
-  const inputTokens  = _finite(usage.promptTokenCount);
-  const outputTokens = _finite(usage.candidatesTokenCount);
+  const promptTokens = _finite(usage.promptTokenCount);
+  const inputTokens  = promptTokens + _count(usage.toolUsePromptTokenCount);
+  // #46: per-request prompt-size tier; over it, the whole request pays it.
+  const p = ratesFor(modelId, inputTokens);
+  const outputTokens = _finite(usage.candidatesTokenCount) + _count(usage.thoughtsTokenCount);
   const cachedTokens = _finite(usage.cachedContentTokenCount);
+  // #59: cached tokens are part of promptTokenCount; capped at it (not at
+  // prompt + tool-use) so a bad usage block can't make the uncached share
+  // negative or discount tool-use tokens.
+  const cached = Math.max(0, Math.min(cachedTokens, promptTokens));
 
-  const inputCost  = (inputTokens / 1_000_000) * p.input;   // cached billed at full rate (v1.2 decision)
+  const inputCost  = ((inputTokens - cached) / 1_000_000) * p.input +
+                     (cached / 1_000_000) * (p.cached_input ?? p.input);
   const outputCost = (outputTokens / 1_000_000) * p.output;
 
   return {
@@ -135,11 +162,16 @@ function computeCost(usage: Record<string, unknown> | null | undefined, modelId:
   };
 }
 
-function getModelDropdownOptions() {
-  return registry.dropdownFor("google").map((o: { id: string; label: string; desc: string }) => ({
+function _dropdownOptions(includeApiHidden: boolean) {
+  return registry.dropdownFor("google", { includeApiHidden }).map((o: { id: string; label: string; desc: string }) => ({
     id: o.id,
     label: o.desc ? `${o.label} · ${o.desc}` : o.label,
   }));
+}
+
+/** The Google API (and Gemini CLI) menu: leaves out `apiMenu: false` entries. */
+function getModelDropdownOptions() {
+  return _dropdownOptions(false);
 }
 
 // ANTIGRAVITY_CLI_SUPPORTED_MODELS — ids agy's own catalog accepts (registry
@@ -148,19 +180,20 @@ function getModelDropdownOptions() {
 const ANTIGRAVITY_CLI_SUPPORTED_MODELS = registry.antigravityCliSupportedModels();
 // The vendor default when agy serves it; otherwise the first agy-supported
 // model in registry order (agy 1.5.9 dropped gemini-3.7-flash, the vendor
-// default, so the Antigravity default is gemini-3.8-flash).
+// default; agy 1.5.25 serves only gemini-4-hydrogen, the Antigravity default).
 const ANTIGRAVITY_CLI_DEFAULT_MODEL: string = ANTIGRAVITY_CLI_SUPPORTED_MODELS.has(DEFAULT_MODEL)
   ? DEFAULT_MODEL
   : ([...ANTIGRAVITY_CLI_SUPPORTED_MODELS][0] ?? DEFAULT_MODEL);
 
 // agy (1.5.9+) names effort in the model id and rejects `--effort` for the
 // Gemini models Gryphon offers. Gryphon's efforts map onto agy's suffixes;
-// no effort means agy's own middle tier.
+// no effort means agy's own middle tier. agy 1.5.25 also has an `-xhigh` tier,
+// which no Gryphon effort maps to.
 const ANTIGRAVITY_CLI_EFFORTS = new Set(["low", "medium", "high"]);
 
 /**
  * The `--model` value for an agy spawn of a resolved agy-supported model id
- * at a Gryphon effort: `gemini-3.8-flash` + "high" → `gemini-3.8-flash-high`.
+ * at a Gryphon effort: `gemini-4-hydrogen` + "high" → `gemini-4-hydrogen-high`.
  * Ids outside the agy-supported set (agy's own vocabulary) pass through.
  */
 function antigravityCliSpawnModel(modelId: string, effort?: string | null): string {
@@ -169,8 +202,10 @@ function antigravityCliSpawnModel(modelId: string, effort?: string | null): stri
   return `${modelId}-${e}`;
 }
 
+// Built from the full Google list: an agy-supported model can be left out of
+// the API menu (`apiMenu: false`) and still be offered here.
 function getAntigravityCliModelDropdownOptions() {
-  return getModelDropdownOptions().filter((opt: { id: string; label: string }) =>
+  return _dropdownOptions(true).filter((opt: { id: string; label: string }) =>
     ANTIGRAVITY_CLI_SUPPORTED_MODELS.has(opt.id)
   );
 }
@@ -200,6 +235,7 @@ export {
   resolveModel,
   coerceToVendorModel,
   priceFor,
+  ratesFor,
   computeCost,
   getModelDropdownOptions,
 };

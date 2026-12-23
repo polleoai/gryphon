@@ -7,7 +7,8 @@
  * changes.
  *
  * USD per million tokens. Cache-write tokens billed at 1.25× input rate
- * (5-min ephemeral); cache-read tokens billed at 0.1× input rate.
+ * (5-min ephemeral); cache-read tokens billed at the model's `cached_input`
+ * rate, or 0.1× input where the registry lists none (#59).
  * Source: Anthropic pricing page. Update registry.js when prices change.
  */
 
@@ -93,24 +94,40 @@ function priceFor(modelId: string): ModelPricing {
 }
 
 /**
- * Compute USD cost for an Anthropic completion.
+ * #46: the rates one request pays — the model's long-context tier when its
+ * prompt is over the tier's threshold, else its standard rates.
+ */
+function ratesFor(modelId: string, promptTokens: number): ModelPricing {
+  const lc = registry.longContextFor(modelId, "anthropic");
+  return lc && promptTokens > lc.above ? lc.pricing : priceFor(modelId);
+}
+
+/**
+ * Compute USD cost for ONE Anthropic API request (tiers are per request:
+ * price a multi-request turn by summing each request's cost).
  *
  * Cache-write tokens (cache_creation_input_tokens) billed at 1.25× input
- * rate; cache-read tokens (cache_read_input_tokens) billed at 0.1× input
- * rate. Returns a number (not an object).
+ * rate; cache-read tokens (cache_read_input_tokens) billed at the model's
+ * cached_input rate, else 0.1× input (#59). Returns a number (not an object).
  *
  * Return shape matches the existing anthropic-api.js behavior exactly:
  * a plain number representing total USD cost.
  */
 function computeCost(usage: Record<string, unknown> | null | undefined, modelId: string): number {
   if (!usage) return 0;
-  const p = priceFor(modelId);
+  // #46: the prompt-size tier is per request and counts every input token,
+  // cache reads and writes included; over it, the whole request pays it.
+  const promptTokens = _finite(usage.input_tokens) +
+    _finite(usage.cache_creation_input_tokens) + _finite(usage.cache_read_input_tokens);
+  const p = ratesFor(modelId, promptTokens);
   const inputTokens =
     _finite(usage.input_tokens) +
-    _finite(usage.cache_creation_input_tokens) * 1.25 +  // write premium
-    _finite(usage.cache_read_input_tokens) * 0.1;        // read discount
+    _finite(usage.cache_creation_input_tokens) * 1.25;   // write premium
+  // #59: the model's listed cache-read rate; 0.1x input where none is listed.
+  const readRate = p.cached_input ?? p.input * 0.1;
   const outputTokens = _finite(usage.output_tokens);
   return (inputTokens / 1_000_000) * p.input +
+         (_finite(usage.cache_read_input_tokens) / 1_000_000) * readRate +
          (outputTokens / 1_000_000) * p.output;
 }
 
@@ -120,5 +137,6 @@ export {
   DEFAULT_MODEL,
   resolveModel,
   priceFor,
+  ratesFor,
   computeCost,
 };

@@ -25,8 +25,8 @@
  *
  * Cost calculation: SDK reports prompt_tokens / completion_tokens /
  * prompt_tokens_details.cached_tokens; pricing.js computeCost() converts
- * to USD. Cached tokens are billed at full input rate per the v1.2 design
- * decision (track-but-don't-discount until OpenAI's pricing stabilizes).
+ * to USD. Cached tokens (a share of prompt_tokens) pay the model's
+ * cached_input rate (#59).
  */
 var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
     if (k2 === undefined) k2 = k;
@@ -248,9 +248,11 @@ class OpenAIProvider {
             const { cost } = computeCost(usage, this.resolvedModel);
             return cost;
         };
+        // #80: set once this turn's cost is in cumulativeCost.
+        let turnPriced = false;
         try {
             const client = await this._ensureClient();
-            const { turnText, finalMessage, totalUsage, peakUsage } = await (0, tool_loop_1.runOpenAIToolLoop)({
+            const { turnText, finalMessage, totalUsage, peakUsage, requestUsages } = await (0, tool_loop_1.runOpenAIToolLoop)({
                 client,
                 model: this.resolvedModel,
                 systemPrompt: GRYPHON_OPENAI_SYSTEM_PROMPT,
@@ -291,8 +293,12 @@ class OpenAIProvider {
             if (hadProtectedDeny) {
                 this._needsHistoryReset = true;
             }
-            const { cost: turnCost } = computeCost(totalUsage, this.resolvedModel);
+            // #46: sum each request's cost (price tiers are per request).
+            const turnCost = Array.isArray(requestUsages) && requestUsages.length > 0
+                ? requestUsages.reduce((sum, u) => sum + computeCost(u, this.resolvedModel).cost, 0)
+                : computeCost(totalUsage, this.resolvedModel).cost;
             this.cumulativeCost += turnCost;
+            turnPriced = true;
             // Issue #31: contextTokens uses the LAST iteration's prompt_tokens
             // (peak window occupancy), not the cumulative sum. Each iteration's
             // prompt_tokens already includes the full chat history at that
@@ -335,6 +341,15 @@ class OpenAIProvider {
         catch (err) {
             this.activeStream = null;
             this.pending = false;
+            // #80: the requests this send made before it threw were billed; keep
+            // their cost in the running total (once: not if the turn was priced).
+            if (!turnPriced && Array.isArray(ctx.requestUsages)) {
+                for (const u of ctx.requestUsages) {
+                    const c = computeCost(u, this.resolvedModel).cost;
+                    if (Number.isFinite(c) && c > 0)
+                        this.cumulativeCost += c;
+                }
+            }
             this.history.length = historyCheckpoint;
             if (this.onError)
                 this.onError(this._formatError(err));

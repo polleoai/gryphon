@@ -90,8 +90,9 @@ const PLUGIN_SUBPATH = path.join(".obsidian", "plugins", "gryphon");
 //
 // Override or extend with GRYPHON_VAULT (comma- or colon-separated list)
 // — those entries get the same install treatment alongside the auto-
-// discovered defaults. GRYPHON_NO_DEFAULT_SYNC=1 disables auto-discovery
-// entirely (useful in CI).
+// discovered defaults. Auto-discovery runs only when stdout is a terminal
+// (a human's build), or with GRYPHON_SYNC=1; GRYPHON_NO_DEFAULT_SYNC=1
+// always disables it (see autoSyncMode).
 const HOME = require("os").homedir();
 
 // Parent directories scanned for sibling vaults.
@@ -258,15 +259,32 @@ function copyToVault(vaultPaths, { warnOnMissing = true } = {}) {
 }
 
 /**
+ * Whether auto-discovered vaults are synced (PGM 11-27: safe by default).
+ * Only for a human at a terminal (stdout is a TTY): a launchd, ssh or CI
+ * build has none, and never writes into a vault (a consumer's scheduled sync
+ * build overwrote ~/Documents/gryphon on 11-27). GRYPHON_SYNC=1 forces it (a
+ * non-interactive dev loop); GRYPHON_NO_DEFAULT_SYNC=1 always turns it off.
+ */
+function autoSyncMode(env, isTTY) {
+  if (env.GRYPHON_NO_DEFAULT_SYNC === "1") return "off";
+  if (env.GRYPHON_SYNC === "1") return "on";
+  return isTTY ? "on" : "no-tty";
+}
+let noTtyNoted = false;
+
+/**
  * Resolve the final ordered list of vault sync targets:
- *   auto-discovered vaults ∪ GRYPHON_VAULT entries
- * GRYPHON_NO_DEFAULT_SYNC=1 disables auto-discovery — useful in CI or
- * for users who only want their explicit GRYPHON_VAULT to be touched.
+ *   auto-discovered vaults (see autoSyncMode) ∪ GRYPHON_VAULT entries
+ * GRYPHON_VAULT is an explicit choice, so it is always honoured.
  */
 function resolveSyncTargets() {
   const userVaults = parseVaultList(process.env.GRYPHON_VAULT);
-  const skipDefaults = process.env.GRYPHON_NO_DEFAULT_SYNC === "1";
-  const discovered = skipDefaults ? { vaults: [] } : discoverSyncTargets();
+  const mode = autoSyncMode(process.env, Boolean(process.stdout.isTTY));
+  if (mode === "no-tty" && !noTtyNoted) {
+    console.log("no TTY: vault sync skipped, set GRYPHON_SYNC=1 to force");
+    noTtyNoted = true;
+  }
+  const discovered = mode === "on" ? discoverSyncTargets() : { vaults: [] };
   // Order: auto-discovered first, then user-supplied; de-dupe in insertion order.
   const seen = new Set();
   const result = [];
@@ -340,12 +358,8 @@ const config = {
   format: "cjs",
   target: "es2020",
   // Obsidian + Electron provide these at runtime; don't bundle them.
-  // `undici` is NOT a Node public built-in — earlier releases marked it
-  // external on the (wrong) assumption that require("undici") would
-  // resolve inside Obsidian's Electron renderer. It doesn't: plugins
-  // ship as a single main.js with no ambient node_modules, so the
-  // import crashed the plugin at load time. Bundle it instead — adds
-  // ~420 kb but guarantees WebFetch's pinned-DNS Agent is available.
+  // Nothing imports undici (removed in 2.13.0): WebFetch and the headless
+  // fetch use Node's own http/https (provider-runtime/src/node-fetch.ts).
   external: ["obsidian", "electron", "@electron/remote"],
   sourcemap: false,
   // Minify production builds only — non-watch invocations are what users

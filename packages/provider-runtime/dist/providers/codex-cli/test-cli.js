@@ -54,6 +54,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.LIVENESS_TIMEOUT_MS = void 0;
 exports.testCli = testCli;
 // These run in both the Obsidian renderer and headless Node paths (CLI probes,
 // passive backend, hook/IPC subprocess) where `window` is unavailable, so bind
@@ -70,8 +71,10 @@ const os = __importStar(require("os"));
 const utils_1 = require("../../utils");
 const subprocess_registry_1 = require("../../subprocess-registry");
 const _LIVENESS_TIMEOUT_MS = 30000;
+exports.LIVENESS_TIMEOUT_MS = _LIVENESS_TIMEOUT_MS;
 const _LIVENESS_PROMPT = "Reply with exactly the single word OK and nothing else.";
-function testCli(codexPath) {
+// #51: `timeoutMs` lets live-cli-probe set the limit from measured latency.
+function testCli(codexPath, { timeoutMs = _LIVENESS_TIMEOUT_MS } = {}) {
     return new Promise((resolve) => {
         if (!codexPath || typeof codexPath !== "string") {
             resolve({ ok: false, message: "No Codex CLI path configured." });
@@ -159,7 +162,7 @@ function testCli(codexPath) {
                     : `Codex CLI returned exit code ${code}. ${tail}`,
             });
         });
-        setTimeoutFn(() => finish({ ok: false, message: `Codex CLI timed out (${_LIVENESS_TIMEOUT_MS / 1000}s) waiting for a completion.` }), _LIVENESS_TIMEOUT_MS);
+        setTimeoutFn(() => finish({ ok: false, message: `Codex CLI timed out (${timeoutMs / 1000}s) waiting for a completion.` }), timeoutMs);
     });
 }
 // Scan codex exec's JSONL for the agent_message item's final text — the

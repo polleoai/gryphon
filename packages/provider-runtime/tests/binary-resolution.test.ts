@@ -550,6 +550,91 @@ test("no macOS app-bundle main executable is a claude candidate or probed (issue
   assert.deepEqual(utils._collectPresentBinaries([codex], "codex-not-on-path-xyz", false).filter((p: string) => p === codex), [codex]);
 });
 
+// --- Claude Code's own bundle: since 2.1.352 its Mac installer puts the CLI in
+// versions/bundles/<ver>/claude.app/Contents/MacOS/claude, with
+// ~/.local/bin/claude -> versions/<ver> -> that file. The #24 filter hid it.
+
+function appBundle(root: string, name: string, plist: string | null, out: string, marker?: string): string {
+  const contents = path.join(root, name, "Contents");
+  fs.mkdirSync(path.join(contents, "MacOS"), { recursive: true });
+  if (plist !== null) fs.writeFileSync(path.join(contents, "Info.plist"), plist);
+  const exe = path.join(contents, "MacOS", "claude");
+  fs.writeFileSync(exe, `#!/bin/sh\n${marker ? `touch "${marker}"\n` : ""}echo "${out}"\n`);
+  fs.chmodSync(exe, 0o755);
+  return exe;
+}
+const infoPlist = (id: string) => `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n\t<key>CFBundleIdentifier</key>\n\t<string>${id}</string>\n\t<key>CFBundleExecutable</key>\n\t<string>claude</string>\n</dict>\n</plist>\n`;
+
+test("Claude Code installed as an app bundle is a candidate, directly and via the installer's symlinks", { skip: isWindows }, () => {
+  utils.clearBinaryDiscoveryCache();
+  const dir = tmpDir();
+  const exe = appBundle(path.join(dir, "bundles", "2.1.357@72a7"), "claude.app", infoPlist("com.anthropic.claude-code"), "2.1.357 (Claude Code)");
+  const ver = path.join(dir, "2.1.357");
+  fs.symlinkSync(path.relative(dir, exe), ver);
+  const link = path.join(dir, "claude-link");
+  fs.symlinkSync(ver, link);
+  assert.deepEqual(utils._collectPresentBinaries([link, ver, exe], "claude-not-on-path-xyz", false), [link, ver, exe]);
+});
+
+test("a plain-file Claude Code version (the older install layout) is still found and ranked", { skip: isWindows }, () => {
+  utils.clearBinaryDiscoveryCache();
+  const dir = tmpDir();
+  const plain = fakeCli(dir, "2.1.353", "2.1.353 (Claude Code)");
+  const plainLink = path.join(dir, "claude-plain");
+  fs.symlinkSync(plain, plainLink);
+  const older = appBundle(path.join(dir, "bundles", "2.1.352@ab4e"), "claude.app", infoPlist("com.anthropic.claude-code"), "2.1.352 (Claude Code)");
+  const present = utils._collectPresentBinaries([older, plainLink], "claude-not-on-path-xyz", false);
+  assert.deepEqual(present, [older, plainLink]);
+  assert.equal(utils._pickNewestValid(present, "0.0.0", utils._versionSignatureFor("claude")).path, plainLink);
+});
+
+test("findClaudeBinary picks the bundled Claude Code over an older plain copy", { skip: isWindows }, () => {
+  utils.clearBinaryDiscoveryCache();
+  const home = tmpDir();
+  const versions = path.join(home, ".local", "share", "claude", "versions");
+  const exe = appBundle(path.join(versions, "bundles", "99.1.357@72a7"), "claude.app", infoPlist("com.anthropic.claude-code"), "99.1.357 (Claude Code)");
+  fs.mkdirSync(path.join(home, ".local", "bin"), { recursive: true });
+  const link = path.join(home, ".local", "bin", "claude");
+  fs.symlinkSync(exe, link);
+  fs.mkdirSync(path.join(home, ".npm-global", "bin"), { recursive: true });
+  fakeCli(path.join(home, ".npm-global", "bin"), "claude", "1.0.108 (Claude Code)");
+  const oldHome = process.env.HOME;
+  process.env.HOME = home;
+  try {
+    assert.equal(utils.findClaudeBinary(), link);
+  } finally {
+    if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome;
+    utils.clearBinaryDiscoveryCache();
+  }
+});
+
+test("any other app bundle stays excluded and is never run (issue #24)", { skip: isWindows }, () => {
+  utils.clearBinaryDiscoveryCache();
+  const dir = tmpDir();
+  const marker = path.join(dir, "launched");
+  const cases: Array<[string, string | null]> = [
+    ["desktop", infoPlist("com.anthropic.claudefordesktop")],
+    ["url-handler", infoPlist("com.anthropic.claude-code-url-handler")],
+    ["prefixed", infoPlist("x.com.anthropic.claude-code")],
+    ["named-only", infoPlist("com.example.other").replace("<string>claude</string>", "<string>com.anthropic.claude-code</string>")],
+    ["no-plist", null],
+    ["garbage", "bplist00 not a plist"],
+  ];
+  for (const [name, plist] of cases) {
+    const exe = appBundle(path.join(dir, name), "claude.app", plist, "2.1.999 (Claude Code)", marker);
+    const link = path.join(dir, `${name}-link`);
+    fs.symlinkSync(exe, link);
+    assert.deepEqual(utils._collectPresentBinaries([exe, link], "claude-not-on-path-xyz", false), [], name);
+  }
+  // A real Claude Code bundle must not vouch for another app it links to.
+  const other = appBundle(path.join(dir, "other"), "Other.app", infoPlist("com.example.other"), "2.1.999 (Claude Code)", marker);
+  const cc = appBundle(path.join(dir, "cc"), "claude.app", infoPlist("com.anthropic.claude-code"), "2.1.357 (Claude Code)");
+  fs.unlinkSync(cc);
+  fs.symlinkSync(other, cc);
+  assert.deepEqual(utils._collectPresentBinaries([cc], "claude-not-on-path-xyz", false), [], "bundle linking to another app");
+  assert.equal(fs.existsSync(marker), false, "no excluded app was ever run");
+});
+
 test("the Claude.app candidate is gone from claude auto-detection source (issue #24)", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "src", "utils.ts"), "utf8");
   assert.ok(!/Claude\.app\/Contents\/MacOS/.test(src), "Claude.app/Contents/MacOS candidate must not be listed");

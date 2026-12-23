@@ -294,9 +294,11 @@ class AnthropicAPIProvider {
             };
             ctx.toolChoice = { type: "auto" };
         }
+        // #80: set once this turn's cost is in cumulativeCost.
+        let turnPriced = false;
         try {
             const client = await this._ensureClient();
-            const { turnText, finalMessage, totalUsage, peakUsage, thinkingBlocks } = await (0, tool_loop_1.runToolLoop)({
+            const { turnText, finalMessage, totalUsage, peakUsage, requestUsages, thinkingBlocks } = await (0, tool_loop_1.runToolLoop)({
                 client,
                 model: this.resolvedModel,
                 history: this.history,
@@ -349,8 +351,12 @@ class AnthropicAPIProvider {
             if (hadProtectedDeny) {
                 this._needsHistoryReset = true;
             }
-            const turnCost = computeCost(totalUsage, this.resolvedModel);
+            // #46: sum each request's cost (price tiers are per request).
+            const turnCost = Array.isArray(requestUsages) && requestUsages.length > 0
+                ? requestUsages.reduce((sum, u) => sum + computeCost(u, this.resolvedModel), 0)
+                : computeCost(totalUsage, this.resolvedModel);
             this.cumulativeCost += turnCost;
+            turnPriced = true;
             // Issue #31: contextTokens is the peak window occupancy (last
             // iteration's input snapshot), NOT the cumulative sum across
             // tool-use iterations. The sum overcounts the same growing history
@@ -387,9 +393,12 @@ class AnthropicAPIProvider {
             if (ctx.coercionTool && finalMessage && Array.isArray(finalMessage.content)) {
                 const coercionName = ctx.coercionTool.name;
                 const coercionBlock = finalMessage.content.find((b) => !!b && b.type === "tool_use" && b.name === coercionName);
-                if (coercionBlock) {
+                // #49: a tool_use cut off at max_tokens holds partial input; it is
+                // not an answer.
+                if (coercionBlock && finalMessage.stop_reason !== "max_tokens") {
                     result.json = coercionBlock.input;
                     result.text = JSON.stringify(coercionBlock.input);
+                    this._settleStructuredTurn(finalMessage.content, coercionName, ctx.coercionNudgeIndex, historyCheckpoint);
                 }
                 else {
                     // The model returned without invoking the coercion tool — surface a
@@ -408,6 +417,15 @@ class AnthropicAPIProvider {
         catch (err) {
             this.activeStream = null;
             this.pending = false;
+            // #80: the requests this send made before it threw were billed; keep
+            // their cost in the running total (once: not if the turn was priced).
+            if (!turnPriced && Array.isArray(ctx.requestUsages)) {
+                for (const u of ctx.requestUsages) {
+                    const c = computeCost(u, this.resolvedModel);
+                    if (Number.isFinite(c) && c > 0)
+                        this.cumulativeCost += c;
+                }
+            }
             // Roll back history to the pre-turn snapshot — drops the user
             // message we pushed plus any partial assistant/tool_result turns
             // the loop produced before failing. A retry of send() should
@@ -417,6 +435,32 @@ class AnthropicAPIProvider {
                 this.onError(this._formatError(err));
             throw err;
         }
+    }
+    /**
+     * #49: leave a valid history after a structured turn. Its last assistant
+     * message holds the coercion tool_use, which nothing answers; a later
+     * send() would get a 400. Answer every tool_use in it with a tool_result,
+     * and drop the loop's synthetic nudge plus the text answer it followed.
+     */
+    _settleStructuredTurn(content, coercionName, nudgeIndex, checkpoint) {
+        if (typeof nudgeIndex === "number" && nudgeIndex > checkpoint && nudgeIndex < this.history.length
+            && this.history[nudgeIndex].role === "user") {
+            const before = this.history[nudgeIndex - 1];
+            const from = before && before.role === "assistant" && nudgeIndex - 1 > checkpoint ? nudgeIndex - 1 : nudgeIndex;
+            this.history.splice(from, nudgeIndex - from + 1);
+        }
+        const isToolUse = (b) => typeof b === "object" && b !== null && b.type === "tool_use";
+        const uses = Array.isArray(content) ? content.filter(isToolUse) : [];
+        if (uses.length === 0)
+            return;
+        this.history.push({
+            role: "user",
+            content: uses.map((b) => ({
+                type: "tool_result",
+                tool_use_id: b.id,
+                content: b.name === coercionName ? "Recorded." : "Not run.",
+            })),
+        });
     }
     _extractText(content) {
         if (!Array.isArray(content))

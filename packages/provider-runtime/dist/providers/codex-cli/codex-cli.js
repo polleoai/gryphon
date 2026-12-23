@@ -62,10 +62,12 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DEFAULT_MODEL = exports.SESSION_PREFIX = exports.CodexProvider = void 0;
+exports.DEFAULT_MODEL = exports.SESSION_PREFIX = exports.CodexSandboxUnavailableError = exports.CodexProvider = void 0;
 exports._mapPermissionToSandbox = _mapPermissionToSandbox;
 exports._insertBeforePrompt = _insertBeforePrompt;
 exports._supportsLandlockSandbox = _supportsLandlockSandbox;
+exports._setLandlockSupportForTests = _setLandlockSupportForTests;
+exports._stripSandboxOverrides = _stripSandboxOverrides;
 exports._wrapSession = _wrapSession;
 exports._unwrapSession = _unwrapSession;
 exports._scrubInternalLeaks = _scrubInternalLeaks;
@@ -177,15 +179,12 @@ function _insertBeforePrompt(args, extra) {
  *   plan             → read-only
  *   bypassPermissions→ danger-full-access (explicit YOLO opt-in)
  *
- * Linux landlock fallback (2026-05-04): on Linux kernels <5.13,
- * workspace-write and read-only both fail to initialize ("local
- * command runner failed"). We detect that case and fall through to
- * danger-full-access so the provider is usable. Gryphon's PreToolUse
- * hook still gates every tool call — the sandbox layer was redundant
- * for security per the comment above. The trade-off is the loss of
- * Codex's belt-and-suspenders workspace confinement; acceptable when
- * the alternative is "Codex CLI doesn't work on this host." A
- * one-time console warning surfaces the downgrade for diagnostics.
+ * No landlock (Linux kernels <5.13): workspace-write and read-only both
+ * fail to initialize there ("local command runner failed"). Issue #55:
+ * Gryphon REFUSES to start Codex in that case (CodexSandboxUnavailableError)
+ * instead of silently escalating to danger-full-access, which turned Plan
+ * mode (read-only) into full, unsandboxed access. Full access stays
+ * available only as the user's explicit choice (Bypass permissions).
  */
 function _mapPermissionToSandbox(permissionMode) {
     let target;
@@ -195,26 +194,88 @@ function _mapPermissionToSandbox(permissionMode) {
         target = "danger-full-access";
     else
         target = "workspace-write";
-    // Landlock fallback: when the kernel can't run the requested
-    // sandbox, downgrade to danger-full-access (which doesn't need
-    // landlock). bypassPermissions is already danger-full-access — no
-    // change. Plan / default / acceptEdits modes get downgraded with
-    // a one-time warning.
     if (target !== "danger-full-access" && !_supportsLandlockSandbox()) {
-        if (!_landlockWarningEmitted) {
-            _landlockWarningEmitted = true;
-            console.warn("[gryphon/codex-cli] Linux kernel " + os.release() + " is pre-landlock " +
-                "(landlock requires Linux ≥5.13). Codex's '" + target + "' sandbox can't " +
-                "initialize on this kernel. Falling back to '--sandbox danger-full-access' " +
-                "so the provider is usable. Gryphon's PreToolUse hook still gates every " +
-                "tool call. Upgrade to Linux ≥5.13 to restore the workspace-write sandbox " +
-                "as defense-in-depth.");
-        }
-        return "danger-full-access";
+        throw new CodexSandboxUnavailableError(target);
     }
     return target;
 }
-let _landlockWarningEmitted = false;
+/** Issue #55: Codex's requested sandbox can't run on this host. */
+class CodexSandboxUnavailableError extends Error {
+    constructor(sandbox) {
+        super("Gryphon won't start Codex here: Codex's '" + sandbox + "' sandbox needs Linux 5.13 or newer " +
+            "(landlock), and this computer runs Linux " + os.release() + ". Without it, Codex would run with " +
+            "full access to your computer. Update to Linux 5.13 or newer, or, if you want Codex to have full " +
+            "access, switch Gryphon's permission mode to YOLO.");
+        this.name = "CodexSandboxUnavailableError";
+        this.sandbox = sandbox;
+    }
+}
+exports.CodexSandboxUnavailableError = CodexSandboxUnavailableError;
+/**
+ * #55 review: consumer extraArgs can't weaken Codex's confinement.
+ *  - Always dropped, YOLO included: flags that switch off Gryphon's hooks or
+ *    the vault-untrusted config (`--ignore-user-config`,
+ *    `--dangerously-bypass-hook-trust`, `--disable hooks|codex_hooks`, and
+ *    `-c`/`--config` for `projects*` / `features.hooks*` / `features.codex_hooks*`). YOLO silences routine approvals,
+ *    never Gryphon's protections (two-axis design).
+ *  - Dropped unless YOLO (bypassPermissions): flags that widen the sandbox
+ *    (`--sandbox`/`-s`, `--dangerously-bypass-approvals-and-sandbox`,
+ *    `--yolo`, `--full-auto`, `--add-dir`, `-c sandbox*`).
+ * Flags that take a value drop it too.
+ */
+const _SANDBOX_FLAGS_WITH_VALUE = new Set(["--sandbox", "-s", "--add-dir"]);
+const _SANDBOX_FLAGS_BARE = new Set(["--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto"]);
+const _HOOK_FLAGS_BARE = new Set(["--ignore-user-config", "--dangerously-bypass-hook-trust"]);
+function _stripSandboxOverrides(args, permissionMode) {
+    const yolo = permissionMode === "bypassPermissions";
+    const filtered = [];
+    const dropped = [];
+    const configKey = (kv) => (typeof kv === "string" ? kv.trim().replace(/^["']/, "").toLowerCase() : "");
+    const hookConfig = (kv) => /^(projects|features\.(codex_)?hooks)/.test(configKey(kv));
+    const sandboxConfig = (kv) => /^sandbox/.test(configKey(kv));
+    const blockedConfig = (kv) => hookConfig(kv) || (!yolo && sandboxConfig(kv));
+    for (let i = 0; i < args.length; i++) {
+        const a = String(args[i]);
+        const eq = a.indexOf("=");
+        const flag = a.startsWith("-") && eq > 0 ? a.slice(0, eq) : a;
+        const takeValue = () => { dropped.push(a); if (eq < 0 && i + 1 < args.length)
+            dropped.push(String(args[++i])); };
+        if (_HOOK_FLAGS_BARE.has(flag)) {
+            dropped.push(a);
+            continue;
+        }
+        if (flag === "--disable") {
+            const val = eq > 0 ? a.slice(eq + 1) : args[i + 1];
+            if (/^\s*(codex_)?hooks\b/i.test(String(val ?? ""))) {
+                takeValue();
+                continue;
+            }
+        }
+        if (!yolo && _SANDBOX_FLAGS_BARE.has(flag)) {
+            dropped.push(a);
+            continue;
+        }
+        if (!yolo && _SANDBOX_FLAGS_WITH_VALUE.has(flag)) {
+            takeValue();
+            continue;
+        }
+        if (flag === "-c" || flag === "--config") {
+            const val = eq > 0 ? a.slice(eq + 1) : args[i + 1];
+            if (blockedConfig(val)) {
+                takeValue();
+                continue;
+            }
+        }
+        if (/^-c.+/.test(a) && !a.startsWith("--") && blockedConfig(a.slice(2))) {
+            dropped.push(a);
+            continue;
+        }
+        filtered.push(a);
+    }
+    return { filtered, dropped };
+}
+/** Test hook: force landlock support (true/false) or re-detect (null). */
+function _setLandlockSupportForTests(v) { _landlockSupportCache = v; }
 // Synthetic prefix tagged onto session IDs we hand back to chat-view.
 // Distinguishes Codex-CLI sessions from Claude-Code-style sessions for
 // filterMessagesForSave (which uses prefix matching to decide whether
@@ -421,13 +482,20 @@ class CodexProvider {
         }
         // Flags valid on both `exec` and `exec resume`.
         args.push("--json", "--skip-git-repo-check");
-        // Fresh-session-only flags. Codex inherits sandbox + cwd from the
-        // original session on resume; passing them again triggers a parse
-        // error. (Codex CLI v0.128.0 confirmed: `--sandbox`, `-C`, and
-        // `--add-dir` are rejected by `codex exec resume`.)
+        // The sandbox applies to EVERY turn, resumed or not (#55). Computed
+        // first so a host that can't run it refuses on resume too.
+        const sandbox = _mapPermissionToSandbox(this.options.permissionMode);
+        // Fresh-session-only flags. `--sandbox`, `-C` and `--add-dir` are
+        // rejected by `codex exec resume` (Codex CLI v0.128.0), so a resumed
+        // turn sets the sandbox through config instead: without it Codex keeps
+        // the ORIGINAL session's sandbox — e.g. full access from a YOLO start,
+        // after the user has switched to Plan.
         if (!resuming) {
-            args.push("--sandbox", _mapPermissionToSandbox(this.options.permissionMode));
+            args.push("--sandbox", sandbox);
             args.push("-C", this.cwd);
+        }
+        else {
+            args.push("-c", `sandbox_mode="${sandbox}"`);
         }
         // Model IS accepted on both `exec` and `exec resume`, so we can
         // pass it either way. Useful for switching models mid-conversation.
@@ -441,7 +509,11 @@ class CodexProvider {
         // so a multi-provider consumer can pass a shared extraArgs without
         // failing the codex spawn with "unexpected argument."
         if (this.options.extraArgs && Array.isArray(this.options.extraArgs)) {
-            const { filtered, dropped } = (0, gryphon_provider_config_2.filterExtraArgs)(this.options.extraArgs, "codex-cli");
+            const { filtered: kept, dropped: droppedOther } = (0, gryphon_provider_config_2.filterExtraArgs)(this.options.extraArgs, "codex-cli");
+            // #55 review: consumer-supplied flags can't switch off Gryphon's
+            // hooks (any mode) or widen Codex's sandbox (unless YOLO).
+            const { filtered, dropped: droppedSandbox } = _stripSandboxOverrides(kept, this.options.permissionMode);
+            const dropped = [...droppedOther, ...droppedSandbox];
             if (dropped.length > 0) {
                 // Round 4 review (SFH-1): use console.error not warn — see
                 // claude-code.js for the rationale. Louder is better when the
@@ -636,7 +708,17 @@ class CodexProvider {
                 plugin.consumeForceFreshSpawn("codex-cli")) {
                 this.sessionId = null;
             }
-            const args = this._buildArgs(prompt);
+            let args;
+            try {
+                args = this._buildArgs(prompt);
+            }
+            catch (e) {
+                // #55: the sandbox can't run here — refuse before anything spawns.
+                this._currentResolve = null;
+                this._currentReject = null;
+                reject(e instanceof Error ? e : new Error(String(e)));
+                return;
+            }
             // HookDispatcher: install Gryphon's pre/post-tool-use hooks for
             // this spawn. On success, we get an env overlay (CODEX_HOME) that
             // makes Codex pick up our hook config. On degraded result we fall
@@ -953,7 +1035,26 @@ class CodexProvider {
             return;
         }
         this._hookCleanup = hookExtras.cleanup;
-        const args = this._buildArgs(prompt);
+        let args;
+        try {
+            args = this._buildArgs(prompt);
+        }
+        catch (e) {
+            // #55: the sandbox can't run here — refuse, and undo this spawn's hooks.
+            if (this._hookCleanup) {
+                try {
+                    this._hookCleanup();
+                }
+                catch { /* best effort */ }
+                this._hookCleanup = null;
+            }
+            const reject = this._currentReject;
+            this._currentResolve = null;
+            this._currentReject = null;
+            if (typeof reject === "function")
+                reject(e instanceof Error ? e : new Error(String(e)));
+            return;
+        }
         if (hookExtras.args && hookExtras.args.length > 0) {
             _insertBeforePrompt(args, hookExtras.args);
         }
@@ -1047,6 +1148,7 @@ class CodexProvider {
         // "ended without producing a response" — preserve it.
         if (this._failed) {
             this._failed = false;
+            this._keepReportedCost(); // #80: a failed turn's reported usage was billed
             return;
         }
         // Stale-session recovery (close-time variant). When `codex exec
@@ -1079,13 +1181,7 @@ class CodexProvider {
             // Compute cost from token counts using OpenAI pricing tables.
             // Codex's `usage` shape doesn't directly match chat.completions —
             // map it before computing.
-            const mappedUsage = {
-                prompt_tokens: this._lastUsage.input_tokens || 0,
-                completion_tokens: this._lastUsage.output_tokens || 0,
-                prompt_tokens_details: {
-                    cached_tokens: this._lastUsage.cached_input_tokens || 0,
-                },
-            };
+            const mappedUsage = this._mappedUsage(this._lastUsage);
             // Issue #53: usage without an input-token count is an unknown cost.
             const costUnknown = !(0, budget_guard_1.isKnownCost)(this._lastUsage.input_tokens);
             const cost = costUnknown ? 0 : computeCost(mappedUsage, this.resolvedModel).cost;
@@ -1104,6 +1200,9 @@ class CodexProvider {
             resolve(result);
             return;
         }
+        // #80: usage the CLI already reported was billed though the turn
+        // failed; keep it in the running total.
+        this._keepReportedCost();
         // Failure path. Surface stderr tail so users have something
         // actionable. This matches the claude-code provider's pattern.
         const stderr = (this._stderrTail || "").trim();
@@ -1123,6 +1222,24 @@ class CodexProvider {
             "is working.";
         // Set together with resolve, which was checked above.
         reject(new Error(header + details + hint));
+    }
+    // #80: usage the CLI reported for a turn that then failed was billed; add
+    // it to the running total. Called once, from whichever failure exit runs.
+    _keepReportedCost() {
+        if (this._lastUsage && (0, budget_guard_1.isKnownCost)(this._lastUsage.input_tokens)) {
+            this.lastCumulativeCost += computeCost(this._mappedUsage(this._lastUsage), this.resolvedModel).cost;
+        }
+        this._lastUsage = null;
+    }
+    // Codex's `usage` in the chat.completions shape computeCost reads.
+    _mappedUsage(u) {
+        return {
+            prompt_tokens: u.input_tokens || 0,
+            completion_tokens: u.output_tokens || 0,
+            prompt_tokens_details: {
+                cached_tokens: u.cached_input_tokens || 0,
+            },
+        };
     }
     _handleProcessError(err) {
         this.alive = false;

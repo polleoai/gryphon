@@ -344,12 +344,27 @@ function _collectPresentBinaries(candidates, binName, isWindows) {
 // app came to the foreground on every detection). Such paths are never
 // candidates, including via a symlink. CLIs shipped inside a bundle live
 // elsewhere (Codex.app/Contents/Resources/codex) and are unaffected.
+//
+// One exception: since 2.1.352 Claude Code's own Mac installer ships the CLI as
+// a bundle's main executable (~/.local/bin/claude links to it). That bundle is
+// told apart by its identifier, read from Info.plist without running anything;
+// a bundle with any other, missing or unreadable identifier stays excluded.
 function _isAppBundleMainExecutable(p) {
-    const re = /\.app\/Contents\/MacOS\//i;
-    if (re.test(p))
-        return true;
+    const paths = [p];
     try {
-        return re.test(fs.realpathSync(p));
+        paths.push(fs.realpathSync(p));
+    }
+    catch { /* missing: judged by its name alone */ }
+    return paths.some((x) => {
+        const m = /^(.*\.app)\/Contents\/MacOS\//i.exec(x);
+        return m !== null && !_isClaudeCodeBundle(m[1]);
+    });
+}
+function _isClaudeCodeBundle(bundle) {
+    try {
+        const plist = fs.readFileSync(path.join(bundle, "Contents", "Info.plist"), "utf8");
+        const id = /<key>CFBundleIdentifier<\/key>\s*<string>([^<]*)<\/string>/.exec(plist);
+        return id !== null && id[1] === "com.anthropic.claude-code";
     }
     catch {
         return false;

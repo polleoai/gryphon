@@ -11,8 +11,8 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const Module = require("module");
 
-// web-fetch requires `undici`, which is a Node built-in — and requires
-// nothing from `obsidian`. Load directly.
+// web-fetch uses only Node built-ins (dns, http/https) and nothing from
+// `obsidian`. Load directly.
 const { _isPrivateHost, _isAllowedContentType } = require("../src/providers/anthropic-api/tools/web-fetch");
 
 // ── Public hosts (should be allowed) ────────────────────────────────────

@@ -72,7 +72,8 @@
  *     the same conversation, with step_index continuing from where the
  *     prior turn left off) — this is no longer speculative.
  *   - Effort: agy 1.5.9 (self-updated 2026-11-16) names effort in the model
- *     id (`gemini-3.8-flash-low|medium|high`) and REJECTS `--effort` for
+ *     id (`gemini-3.8-flash-low|medium|high`; agy 1.5.25:
+ *     `gemini-4-hydrogen-low|medium|high|xhigh`) and REJECTS `--effort` for
  *     those models ("--effort is not supported for model ..."); earlier agy
  *     required `--effort` with bare Gemini ids, and always rejected it for
  *     Claude ids. `_buildArgs` therefore never sends `--effort`: a registry
@@ -144,10 +145,10 @@
  *
  * `usage` field names differ from gemini-cli's `stats`: `cached` becomes
  * `cache_read_tokens`, and `thinking_tokens` is a new field gemini-cli's
- * `stats` shape doesn't have (folded into computeCost's existing
- * candidatesTokenCount mapping below rather than tracked separately,
- * since @polleoai/gryphon-provider-config's google pricing table has no
- * thinking-token-specific rate).
+ * `stats` shape doesn't have. Thinking is billed at the output rate and is
+ * NOT inside `output_tokens` (agy prints total = input + output + thinking),
+ * so it is priced as computeCost's thoughtsTokenCount, together with any
+ * other tokens `total_tokens` holds beyond input + output.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DEFAULT_HARD_TIMEOUT_MS = exports.DEFAULT_MODEL = exports.SESSION_PREFIX = exports.AntigravityCliProvider = void 0;
@@ -175,6 +176,12 @@ const { computeCost, coerceToAntigravityCliModel, antigravityCliSpawnModel } = g
 // The registry's default model id (typed loosely upstream).
 const DEFAULT_MODEL = gryphon_provider_config_1.pricing.google.DEFAULT_MODEL;
 exports.DEFAULT_MODEL = DEFAULT_MODEL;
+// Tokens billed at the output rate besides output_tokens: thinking, or more if
+// total_tokens counts more than input + output + thinking. Never below 0.
+function agyExtraOutputTokens(u) {
+    const n = (x) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? x : 0);
+    return Math.max(n(u.thinking_tokens), n(u.total_tokens) - n(u.input_tokens) - n(u.output_tokens));
+}
 // Default hard client-side timeout for a single `agy` turn. Antigravity's
 // documented sharp edge is a headless stdin hang with silent stdout/stderr
 // (issue #19 "Known sharp edges") — without an internal watchdog, that
@@ -930,6 +937,7 @@ class AntigravityCliProvider {
         // the pending promise, don't emit a second close-time error.
         if (this._failed) {
             this._failed = false;
+            this._keepReportedCost(); // #80: a failed turn's reported usage was billed
             return;
         }
         const resolve = this._currentResolve;
@@ -942,15 +950,10 @@ class AntigravityCliProvider {
         const lastResult = this._lastResult;
         if (code === 0 && lastResult && lastResult.status === "SUCCESS") {
             // Real usage field names differ from gemini-cli's `stats` shape —
-            // verified: `cached` → `cache_read_tokens`; `thinking_tokens` is a
-            // new field with no dedicated slot in computeCost's pricing table,
-            // so it isn't separately forwarded (see header note).
+            // verified: `cached` → `cache_read_tokens`; thinking is priced as
+            // thoughts at the output rate (see header note).
             const usage = lastResult.usage || {};
-            const mappedUsage = {
-                promptTokenCount: usage.input_tokens || 0,
-                candidatesTokenCount: usage.output_tokens || 0,
-                cachedContentTokenCount: usage.cache_read_tokens || 0,
-            };
+            const mappedUsage = this._mappedUsage(usage);
             // Issue #53: a result without usage (or without an input-token
             // count) is an unknown cost, never $0.
             const costUnknown = !(0, budget_guard_1.isKnownCost)(lastResult.usage && lastResult.usage.input_tokens);
@@ -978,6 +981,9 @@ class AntigravityCliProvider {
             resolve(result);
             return;
         }
+        // #80: an ERROR result's usage was billed though the turn failed; keep
+        // it in the running total.
+        this._keepReportedCost();
         // Failure path. code===0 with no successful lastResult (empty/partial
         // stdout, or a "result" event that never arrived) is treated as a
         // failure, never a silent empty-text success — issue #19 "never exit
@@ -1004,6 +1010,29 @@ class AntigravityCliProvider {
             "`agy -p 'hello' --output-format stream-json --dangerously-skip-permissions` " +
             "in a terminal.";
         reject(new Error(header + details + hint));
+    }
+    // #80: an ERROR (or otherwise failed) result's usage was billed; add it to
+    // the running total. Called once, from whichever failure exit runs.
+    _keepReportedCost() {
+        const r = this._lastResult;
+        if (r && r.usage && (0, budget_guard_1.isKnownCost)(r.usage.input_tokens)) {
+            this.lastCumulativeCost += computeCost(this._mappedUsage(r.usage), this.resolvedModel).cost;
+        }
+        this._lastResult = null;
+    }
+    // agy's `usage` in the shape google computeCost reads.
+    _mappedUsage(u) {
+        return {
+            promptTokenCount: u.input_tokens || 0,
+            candidatesTokenCount: u.output_tokens || 0,
+            thoughtsTokenCount: agyExtraOutputTokens(u),
+            // #59: google pricing now bills cached tokens at the cheaper cached
+            // rate, as a share OF promptTokenCount. agy's live output has not
+            // shown whether cache_read_tokens sits inside input_tokens; if it
+            // doesn't, the discount would under-report. Until that is verified
+            // live, agy's cached tokens pay the full input rate (over-report).
+            cachedContentTokenCount: 0,
+        };
     }
     _handleProcessError(err) {
         this._clearWatchdog();

@@ -107,17 +107,25 @@ declare function _insertBeforePrompt(args: string[], extra: string[]): void;
  *   plan             → read-only
  *   bypassPermissions→ danger-full-access (explicit YOLO opt-in)
  *
- * Linux landlock fallback (2026-05-04): on Linux kernels <5.13,
- * workspace-write and read-only both fail to initialize ("local
- * command runner failed"). We detect that case and fall through to
- * danger-full-access so the provider is usable. Gryphon's PreToolUse
- * hook still gates every tool call — the sandbox layer was redundant
- * for security per the comment above. The trade-off is the loss of
- * Codex's belt-and-suspenders workspace confinement; acceptable when
- * the alternative is "Codex CLI doesn't work on this host." A
- * one-time console warning surfaces the downgrade for diagnostics.
+ * No landlock (Linux kernels <5.13): workspace-write and read-only both
+ * fail to initialize there ("local command runner failed"). Issue #55:
+ * Gryphon REFUSES to start Codex in that case (CodexSandboxUnavailableError)
+ * instead of silently escalating to danger-full-access, which turned Plan
+ * mode (read-only) into full, unsandboxed access. Full access stays
+ * available only as the user's explicit choice (Bypass permissions).
  */
 declare function _mapPermissionToSandbox(permissionMode: unknown): string;
+/** Issue #55: Codex's requested sandbox can't run on this host. */
+declare class CodexSandboxUnavailableError extends Error {
+    sandbox: string;
+    constructor(sandbox: string);
+}
+declare function _stripSandboxOverrides(args: string[], permissionMode: unknown): {
+    filtered: string[];
+    dropped: string[];
+};
+/** Test hook: force landlock support (true/false) or re-detect (null). */
+declare function _setLandlockSupportForTests(v: boolean | null): void;
 declare const SESSION_PREFIX = "codex-cli-";
 declare function _wrapSession(id: unknown): string | null;
 declare function _unwrapSession(id: string | null): string | null;
@@ -228,9 +236,17 @@ declare class CodexProvider {
     _respawnFresh(prompt: string): void;
     _handleStderr(data: Buffer | string): void;
     _handleClose(code: number | null): void;
+    _keepReportedCost(): void;
+    _mappedUsage(u: CodexUsage): {
+        prompt_tokens: number;
+        completion_tokens: number;
+        prompt_tokens_details: {
+            cached_tokens: number;
+        };
+    };
     _handleProcessError(err: Error): void;
     abort(): void;
     isAlive(): boolean;
     get costIsEstimate(): boolean;
 }
-export { CodexProvider, _mapPermissionToSandbox, _insertBeforePrompt, _supportsLandlockSandbox, _wrapSession, _unwrapSession, _scrubInternalLeaks, SESSION_PREFIX, DEFAULT_MODEL, };
+export { CodexProvider, _mapPermissionToSandbox, _insertBeforePrompt, _supportsLandlockSandbox, _setLandlockSupportForTests, _stripSandboxOverrides, CodexSandboxUnavailableError, _wrapSession, _unwrapSession, _scrubInternalLeaks, SESSION_PREFIX, DEFAULT_MODEL, };

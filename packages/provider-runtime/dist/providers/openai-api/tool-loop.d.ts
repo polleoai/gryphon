@@ -31,6 +31,7 @@ type OpenAIToolLoopContext = {
     computeIterationCost?: ((usage: OpenAIUsage) => number) | null;
     priorCumulativeCost?: number;
     _loopCost?: number;
+    requestUsages?: unknown[];
     [key: string]: unknown;
 };
 interface OpenAIToolLoopCallbacks {
@@ -63,6 +64,7 @@ declare function runOpenAIToolLoop({ client, model, systemPrompt, history, ctx, 
     peakUsage: {
         prompt_tokens: number;
     };
+    requestUsages: Partial<OpenAI.Completions.CompletionUsage>[];
     iterations: number;
 }>;
 /**

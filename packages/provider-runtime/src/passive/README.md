@@ -63,6 +63,8 @@ await session.close();
   into an empty successful turn.
 - **`total_cost_usd`** is `0` on `tool_use` turns (claude hasn't finished); the cumulative cost
   arrives on the terminating `end_turn` result.
+  When claude's result carries no usable `total_cost_usd`, the response has `costUnknown: true`
+  (and `total_cost_usd` 0): the cost is unknown, not $0. A caller with a budget should stop.
 - **`requestTimeoutMs?`** (optional, off by default): a per-`send()` backstop that rejects and
   tree-kills if a turn runs longer than the given ms. Leave unset for unbounded agent turns.
 - **Identical parallel calls**: if the model emits two parallel `tool_use` blocks with the *same*

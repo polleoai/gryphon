@@ -3,8 +3,7 @@
  *
  * Validates: model alias resolution, fallback to _default for unknown
  * models, USD cost math against published OpenAI rates, and the v1.2
- * design decision that cached tokens are tracked separately but BILLED
- * at full input rate (i.e. computeCost ignores the cached-input column).
+ * cached tokens are part of prompt_tokens and pay the cached_input rate (#59).
  */
 
 const { test } = require("node:test");
@@ -111,7 +110,7 @@ test("computeCost: gpt-4o-mini, 100K input + 50K output", () => {
   assert.equal(cost.toFixed(4), "0.0450");
 });
 
-test("computeCost: cached tokens are billed at FULL input rate (v1.2 decision)", () => {
+test("computeCost: cached tokens pay cached_input (#59; was full rate before)", () => {
   const noCache = computeCost(
     { prompt_tokens: 1_000_000, completion_tokens: 0 },
     "gpt-4o",
@@ -124,9 +123,9 @@ test("computeCost: cached tokens are billed at FULL input rate (v1.2 decision)",
     },
     "gpt-4o",
   );
-  // Per the design-spec decision, cached tokens are billed at full rate;
-  // the only difference is breakdown.cachedTokens reports the count.
-  assert.equal(withCache.cost, noCache.cost, "cost must be identical regardless of cached_tokens");
+  // gpt-4o: 500K uncached x $2.50 + 500K cached x $1.25.
+  assert.ok(Math.abs(withCache.cost - (1.25 + 0.625)) < 1e-9, `got ${withCache.cost}`);
+  assert.ok(withCache.cost < noCache.cost);
   assert.equal(withCache.breakdown.cachedTokens, 500_000);
   assert.equal(noCache.breakdown.cachedTokens, 0);
 });

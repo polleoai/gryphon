@@ -11,6 +11,7 @@ interface PassiveTurnResult {
     stop_reason: StopReason;
     usage: PassiveUsage;
     total_cost_usd: number;
+    costUnknown?: true;
     sessionId: string;
     _resultError?: string | null;
 }

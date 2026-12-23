@@ -34,6 +34,7 @@
  * Returns { ok, message } with a user-facing message either way.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.LIVENESS_TIMEOUT_MS = void 0;
 exports.testCli = testCli;
 // These run in both the Obsidian renderer and headless Node paths (CLI probes,
 // passive backend, hook/IPC subprocess) where `window` is unavailable, so bind
@@ -52,8 +53,10 @@ const gryphon_provider_config_1 = require("@polleoai/gryphon-provider-config");
 // The --model the provider sends for the Antigravity default at no effort.
 const _PROBE_MODEL = gryphon_provider_config_1.pricing.google.antigravityCliSpawnModel(gryphon_provider_config_1.pricing.google.ANTIGRAVITY_CLI_DEFAULT_MODEL);
 const _LIVENESS_TIMEOUT_MS = 60000;
+exports.LIVENESS_TIMEOUT_MS = _LIVENESS_TIMEOUT_MS;
 const _LIVENESS_PROMPT = "Reply with exactly the single word OK and nothing else.";
-function testCli(antigravityPath) {
+// #51: `timeoutMs` lets live-cli-probe set the limit from measured latency.
+function testCli(antigravityPath, { timeoutMs = _LIVENESS_TIMEOUT_MS } = {}) {
     return new Promise((resolve) => {
         if (!antigravityPath || typeof antigravityPath !== "string") {
             resolve({ ok: false, message: "No Antigravity CLI path configured." });
@@ -133,7 +136,7 @@ function testCli(antigravityPath) {
                     : `Antigravity CLI returned exit code ${code}. ${tail}`,
             });
         });
-        setTimeoutFn(() => finish({ ok: false, message: `Antigravity CLI timed out (${_LIVENESS_TIMEOUT_MS / 1000}s) waiting for a completion.` }), _LIVENESS_TIMEOUT_MS);
+        setTimeoutFn(() => finish({ ok: false, message: `Antigravity CLI timed out (${timeoutMs / 1000}s) waiting for a completion.` }), timeoutMs);
     });
 }
 // Scan stream-json JSONL for assistant text — REAL shape, verified live

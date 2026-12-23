@@ -31,8 +31,10 @@ type ToolLoopContext = {
     toolChoice?: Anthropic.ToolChoice | null;
     maxUsdBudget?: number | null;
     computeIterationCost?: ((usage: ToolLoopUsage) => number) | null;
+    coercionNudgeIndex?: number;
     priorCumulativeCost?: number;
     _loopCost?: number;
+    requestUsages?: unknown[];
     [key: string]: unknown;
 };
 type AnthropicMessageStream = MessageStream;
@@ -86,6 +88,7 @@ declare function runToolLoop({ client, model, history, ctx, callbacks }: {
         cache_creation_input_tokens: number;
         cache_read_input_tokens: number;
     };
+    requestUsages: ToolLoopUsage[];
     iterations: number;
     thinkingBlocks: string[];
 }>;

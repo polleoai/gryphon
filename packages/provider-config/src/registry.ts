@@ -39,16 +39,22 @@ const MODELS = [
   // hidden model would run under another model's name.
 
   // ─── Anthropic ────────────────────────────────────────────────────────
+  // `cached_input` is the cache-read (hit) rate where Anthropic lists one
+  // below 0.1x input (#59; pricing page, read 2026-11-19); without it, cache
+  // reads cost 0.1x input. Cache writes cost 1.25x input (5-minute TTL; Gryphon
+  // sets no 1-hour TTL).
   // Current lineup. Verified 2026-10-05 with a real completion:
   //   `claude --model <id> -p` → result "OK", modelUsage keyed by <id>.
   {
-    // Pricing is the up-to-100K-token prompt tier; longer prompts cost
-    // $0.50/$2.50, and this registry has one flat rate per model (same
-    // caveat as the OpenAI section below).
+    // `pricing` is the up-to-100K-token prompt tier; a request whose prompt
+    // (input + cache reads + cache writes) is over 100,000 tokens pays the
+    // `longContext` rates on the whole request (#46; Anthropic pricing page,
+    // read 2026-11-19).
     // Verified: probe-model.sh anthropic claude-haiku-5-5 → ok (2026-11-15)
     id: "claude-haiku-5-5",
     vendor: "anthropic",
-    pricing: { input: 0.10, output: 0.50 },
+    pricing: { input: 0.10, output: 0.50, cached_input: 0.01 },
+    longContext: { above: 100_000, pricing: { input: 0.50, output: 2.50 } },
     dropdown: { label: "Haiku 5.5", desc: "Fast, cheapest (1M)" },
     contextTokens: 1_000_000,
     coldStartMs: 30_000,
@@ -57,7 +63,7 @@ const MODELS = [
     // Verified: probe-model.sh anthropic claude-sonnet-5-5 → ok
     id: "claude-sonnet-5-5",
     vendor: "anthropic",
-    pricing: { input: 2.00, output: 10.00 },
+    pricing: { input: 2.00, output: 10.00, cached_input: 0.10 },
     dropdown: { label: "Sonnet 5.5", desc: "Balanced (1M)" },
     contextTokens: 1_000_000,
     coldStartMs: 90_000,
@@ -68,7 +74,7 @@ const MODELS = [
     // Verified: probe-model.sh anthropic claude-opus-5-5 → ok
     id: "claude-opus-5-5",
     vendor: "anthropic",
-    pricing: { input: 4.00, output: 20.00 },
+    pricing: { input: 4.00, output: 20.00, cached_input: 0.20 },
     dropdown: { label: "Opus 5.5", desc: "Top Opus tier (1M)" },
     contextTokens: 1_000_000,
     coldStartMs: 180_000,
@@ -82,7 +88,7 @@ const MODELS = [
     // Verified: probe-model.sh anthropic claude-fable-5-2 → ok (2026-11-15)
     id: "claude-fable-5-2",
     vendor: "anthropic",
-    pricing: { input: 8.00, output: 40.00 },
+    pricing: { input: 8.00, output: 40.00, cached_input: 0.20 },
     dropdown: { label: "Fable 5.2", desc: "Most capable (1M)" },
     contextTokens: 1_000_000,
     coldStartMs: 180_000,
@@ -103,10 +109,10 @@ const MODELS = [
   { id: "claude-fable-5",    vendor: "anthropic", pricing: { input: 10.00, output: 50.00 }, contextTokens: 1_000_000, coldStartMs: 180_000 },
 
   // ─── OpenAI ───────────────────────────────────────────────────────────
-  // Pricing is OpenAI's SHORT-CONTEXT tier. GPT-5.6 and GPT-6 price by
-  // context length (long context roughly doubles input), and this registry
-  // has one flat rate per model — long-context turns under-report cost.
-  // A context-aware pricing shape would be a schema change, not a per-model fix.
+  // `pricing` is OpenAI's short-context tier; `longContext` is its ">272K
+  // input tokens" tier (#46; developers.openai.com/api/docs/pricing, read
+  // 2026-11-19). The page doesn't say whether the long rate covers the whole
+  // request; computeCost charges all of it, so the estimate never runs low.
   //
   // Codex CLI with ChatGPT-account auth rejects most ids server-side ("The
   // '<id>' model is not supported when using Codex with a ChatGPT account").
@@ -122,6 +128,7 @@ const MODELS = [
     id: "gpt-6-astra",
     vendor: "openai",
     pricing: { input: 10.00, output: 50.00, cached_input: 1.00 },
+    longContext: { above: 272_000, pricing: { input: 20.00, output: 75.00, cached_input: 2.00 } },
     dropdown: { label: "GPT-6 Astra", desc: "Most capable" },
   },
   {
@@ -130,6 +137,7 @@ const MODELS = [
     id: "gpt-6.1-sol",
     vendor: "openai",
     pricing: { input: 2.00, output: 10.00, cached_input: 0.10 },
+    longContext: { above: 272_000, pricing: { input: 4.00, output: 15.00, cached_input: 0.20 } },
     dropdown: { label: "GPT-6.1 Sol", desc: "Balanced (default)" },
     isDefault: true,
   },
@@ -144,6 +152,7 @@ const MODELS = [
     id: "gpt-6-luna",
     vendor: "openai",
     pricing: { input: 0.10, output: 0.50, cached_input: 0.01 },
+    longContext: { above: 272_000, pricing: { input: 0.20, output: 0.75, cached_input: 0.02 } },
     dropdown: { label: "GPT-6 Luna", desc: "Fastest, cheapest" },
   },
   {
@@ -153,6 +162,7 @@ const MODELS = [
     id: "gpt-5.6-terra",
     vendor: "openai",
     pricing: { input: 2.00, output: 12.00, cached_input: 0.20 },
+    longContext: { above: 272_000, pricing: { input: 4.00, output: 18.00, cached_input: 0.40 } },
     dropdown: { label: "GPT-5.6 Terra", desc: "Balanced, works with Codex sign-in" },
     codexCliSupported: true,
   },
@@ -161,9 +171,9 @@ const MODELS = [
   // (`codex debug models`) still lists the id: 0.145 lists gpt-5.6-terra and
   // gpt-5.6-luna only (2026-11-16), so gpt-5.5 / 5.4 / 5.4-mini coerce to the
   // Codex default instead of failing. scripts/cli-catalog-check.ts gates this.
-  { id: "gpt-5.6-luna", vendor: "openai", pricing: { input: 0.20, output: 1.20, cached_input: 0.02 }, codexCliSupported: true },
-  { id: "gpt-5.5",      vendor: "openai", pricing: { input: 5.00, output: 30.00, cached_input: 0.50 } },
-  { id: "gpt-5.4",      vendor: "openai", pricing: { input: 2.50, output: 15.00, cached_input: 0.25 } },
+  { id: "gpt-5.6-luna", vendor: "openai", pricing: { input: 0.20, output: 1.20, cached_input: 0.02 }, longContext: { above: 272_000, pricing: { input: 0.40, output: 1.80, cached_input: 0.04 } }, codexCliSupported: true },
+  { id: "gpt-5.5",      vendor: "openai", pricing: { input: 5.00, output: 30.00, cached_input: 0.50 }, longContext: { above: 272_000, pricing: { input: 10.00, output: 45.00, cached_input: 1.00 } } },
+  { id: "gpt-5.4",      vendor: "openai", pricing: { input: 2.50, output: 15.00, cached_input: 0.25 }, longContext: { above: 272_000, pricing: { input: 5.00, output: 22.50, cached_input: 0.50 } } },
   { id: "gpt-5.4-mini", vendor: "openai", pricing: { input: 0.75, output: 4.50, cached_input: 0.075 } },
   { id: "gpt-4o",       vendor: "openai", pricing: { input: 2.50, output: 10.00, cached_input: 1.25 } },
   { id: "gpt-4o-mini",  vendor: "openai", pricing: { input: 0.15, output: 0.60, cached_input: 0.075 } },
@@ -188,22 +198,43 @@ const MODELS = [
   //   agy --model gemini-3.7-flash --effort medium → "OK"
   //
   // `antigravityCliSupported` marks ids agy's own catalog accepts (`agy
-  // models`). agy 1.5.9 (self-updated 2026-11-16) lists only Gemini 3.8 Flash,
-  // as effort-suffixed ids (gemini-3.8-flash-low|medium|high), and rejects
-  // `--effort` for it; the antigravity-cli provider sends the suffixed id
-  // (pricing/google.ts antigravityCliSpawnModel). 3.7 and 3.6 left agy's
-  // catalog. scripts/cli-catalog-check.ts gates this against the live catalog. The antigravity-cli provider reuses this vendor's
+  // models`). agy names effort in the model id and rejects `--effort`; the
+  // antigravity-cli provider sends the suffixed id (pricing/google.ts
+  // antigravityCliSpawnModel). agy 1.5.9 (self-updated 2026-11-16) listed only
+  // gemini-3.8-flash-low|medium|high; agy 1.5.25 (self-updated 2026-12-07)
+  // lists only gemini-4-hydrogen-low|medium|high|xhigh, so 3.8 Flash left
+  // agy's catalog as 3.7 and 3.6 did before it. scripts/cli-catalog-check.ts gates this against the live catalog. The antigravity-cli provider reuses this vendor's
   // dropdown, so without the filter it offered ids agy rejects outright:
   // gemini-3.5-flash-lite (absent from agy's catalog) and
   // gemini-3.1-pro-preview (agy calls it `gemini-3.1-pro`).
   {
+    // "Brings cutting-edge intelligence to everyone, with speed and
+    // efficiency for everyday coding and agentic workflows" (Google), 1M
+    // context. The only model agy 1.5.25 serves.
+    // Rates: aistudio.google.com/docs/pricing, Standard, paid tier, read
+    // 2026-12-08: $1.50 input, $7.50 output (incl. thinking), $0.075 caching
+    // (implicit only). No promotional rate and no long-prompt tier (no
+    // <=200K / >200K split) is listed for it, so no `longContext` entry.
+    id: "gemini-4-hydrogen",
+    vendor: "google",
+    pricing: { input: 1.50, output: 7.50, cached_input: 0.075 },
+    dropdown: { label: "Gemini 4 Hydrogen", desc: "Newest" },
+    antigravityCliSupported: true,
+    // Not in the Google API (and Gemini CLI) menu: the API id has never been
+    // probed live (2.14.1 review M1). Remove this once
+    // ~/.cache/gryphon-gates/live-google-2.14.1/run.sh (or probe-model.sh)
+    // passes. agy's catalog backs the Antigravity menu.
+    apiMenu: false,
+  },
+  {
     // "Most intelligent Flash model, engineered for long-horizon software
     // engineering" (Google). GA 2026-09-02.
+    // Rates are the list price from 2027-01-01; through 2026-12-31 Google
+    // charges $0.75 / $3.75, so estimates over-report until then (#59).
     id: "gemini-3.8-flash",
     vendor: "google",
     pricing: { input: 1.50, output: 7.50, cached_input: 0.15 },
     dropdown: { label: "Gemini 3.8 Flash", desc: "Most capable Flash" },
-    antigravityCliSupported: true,
   },
   {
     // GA 2026-08-13, Google's "high-speed, efficient" Flash.
@@ -233,15 +264,18 @@ const MODELS = [
     id: "gemini-3.1-pro-preview",
     vendor: "google",
     pricing: { input: 2.00, output: 12.00, cached_input: 0.20 },
+    // "prompts > 200k tokens" tier (#46; aistudio.google.com/docs/pricing, 2026-11-19).
+    longContext: { above: 200_000, pricing: { input: 4.00, output: 18.00, cached_input: 0.40 } },
     dropdown: { label: "Gemini 3.1 Pro", desc: "Preview, deepest reasoning" },
   },
   // Superseded — hidden, priced, migrated. The 2.5 family is limited to
   // existing users, so it can no longer be anyone's default.
+  // 3.6 Flash: same 2027 list price; $0.75 / $3.75 through 2026-12-31 (#59).
   { id: "gemini-3.6-flash",       vendor: "google", pricing: { input: 1.50, output: 7.50, cached_input: 0.15 } },
   { id: "gemini-3.5-flash",       vendor: "google", pricing: { input: 1.50, output: 9.00, cached_input: 0.15 } },
   { id: "gemini-3-flash-preview", vendor: "google", pricing: { input: 0.50, output: 3.00, cached_input: 0.05 } },
   { id: "gemini-3.1-flash-lite",  vendor: "google", pricing: { input: 0.25, output: 1.50, cached_input: 0.025 } },
-  { id: "gemini-2.5-pro",         vendor: "google", pricing: { input: 1.25, output: 10.00, cached_input: 0.125 } },
+  { id: "gemini-2.5-pro",         vendor: "google", pricing: { input: 1.25, output: 10.00, cached_input: 0.125 }, longContext: { above: 200_000, pricing: { input: 2.50, output: 15.00, cached_input: 0.25 } } },
   { id: "gemini-2.5-flash",       vendor: "google", pricing: { input: 0.30, output: 2.50, cached_input: 0.03 } },
   { id: "gemini-2.5-flash-lite",  vendor: "google", pricing: { input: 0.10, output: 0.40, cached_input: 0.01 } },
 ];
@@ -250,6 +284,8 @@ const MODELS = [
 // default model, so an unrecognised id is estimated at the rate of the
 // model a user would most likely have picked instead.
 const VENDOR_FALLBACK_PRICING: Record<string, Record<string, number>> = {
+  // No cached_input: an unknown Anthropic id may be a pricier model, so its
+  // cache reads err high at 0.1x input rather than Sonnet 5.5's $0.10 (#59).
   anthropic: { input: 2.00, output: 10.00 },
   openai:    { input: 2.00, output: 10.00, cached_input: 0.10 },
   google:    { input: 1.50, output: 7.50, cached_input: 0.15 },
@@ -329,6 +365,32 @@ const RETIRED_MODEL_MIGRATION: Record<string, string> = {
   "gemini-2.5-flash-lite":  "gemini-3.5-flash-lite",
 };
 
+// #47: retired ids whose migration shows a one-time Notice. Required
+// (tests/migration-notice.test.ts) for every migration whose successor
+// costs more (base input or output rate) or has a smaller context window,
+// or whose old id has no price left to compare; allowed for no other. The
+// cheaper Anthropic moves stay silent (owner rulings "A" and "1.",
+// 2026-11-20). A removed id (no longer in MODELS) carries `was`, its last
+// listed price (registry before 6f37336).
+const RETIRED_MODEL_NOTICE: Record<string, { was?: { input: number; output: number } }> = {
+  // OpenAI: removed.
+  "o3":                     { was: { input: 2.00, output: 8.00 } },
+  "o3-mini":                { was: { input: 1.10, output: 4.40 } },
+  "o4-mini":                { was: { input: 1.10, output: 4.40 } },
+  "gpt-5":                  { was: { input: 1.25, output: 10.00 } },
+  "gpt-5-mini":             { was: { input: 0.25, output: 2.00 } },
+  "gpt-4.1-nano":           { was: { input: 0.10, output: 0.40 } },
+  // OpenAI: hidden, successor costs more.
+  "gpt-5.4-mini":           {},
+  "gpt-4.1":                {},
+  // Google: hidden, successor costs more.
+  "gemini-3-flash-preview": {},
+  "gemini-2.5-flash":       {},
+  "gemini-2.5-pro":         {},
+  "gemini-3.1-flash-lite":  {},
+  "gemini-2.5-flash-lite":  {},
+};
+
 // ─────────────── freeze all data tables at module init ────────────────
 //
 // Prevents consumers from accidentally corrupting the in-process registry
@@ -345,6 +407,12 @@ for (const k of Object.keys(CROSS_VENDOR_ALIASES)) Object.freeze(CROSS_VENDOR_AL
 Object.freeze(LEGACY_ALIAS_MIGRATION);
 for (const k of Object.keys(LEGACY_ALIAS_MIGRATION)) Object.freeze(LEGACY_ALIAS_MIGRATION[k]);
 Object.freeze(RETIRED_MODEL_MIGRATION);
+for (const k of Object.keys(RETIRED_MODEL_NOTICE)) {
+  const n = RETIRED_MODEL_NOTICE[k];
+  if (n.was) Object.freeze(n.was);
+  Object.freeze(n);
+}
+Object.freeze(RETIRED_MODEL_NOTICE);
 
 // ───────────────────────────── lookup API ─────────────────────────────
 
@@ -368,6 +436,19 @@ function modelsByVendor(vendor: string) {
 
 function _findEntry(modelId: string) {
   return MODELS.find((m) => m.id === modelId);
+}
+
+// #46: the prompt-size tier of a model, or null. A request whose prompt is
+// over `above` tokens pays `pricing` on the whole request. With `vendor`,
+// an unknown id gets the tier of the vendor's default model: it is priced
+// as that model (VENDOR_FALLBACK_PRICING), so it must pay its tier too.
+function longContextFor(modelId: string, vendor?: string): { above: number; pricing: { input: number; output: number; cached_input?: number } } | null {
+  const entry = _findEntry(modelId);
+  if (entry) return entry.longContext || null;
+  if (!vendor) return null;
+  const def = defaultModelFor(vendor);
+  const defEntry = def ? _findEntry(def) : undefined;
+  return (defEntry && defEntry.longContext) || null;
 }
 
 function priceFor(modelId: string, vendor: string) {
@@ -411,9 +492,14 @@ function defaultModelFor(vendor: string) {
   return entry.id;
 }
 
-function dropdownFor(vendor: string) {
+/**
+ * A vendor's menu entries. Entries marked `apiMenu: false` are left out unless
+ * `includeApiHidden` is set: the subset CLIs (agy) build their menus from the
+ * full list, filtered by their own catalog flag.
+ */
+function dropdownFor(vendor: string, opts: { includeApiHidden?: boolean } = {}) {
   return modelsByVendor(vendor)
-    .filter((m) => m.dropdown)
+    .filter((m) => m.dropdown && (opts.includeApiHidden || m.apiMenu !== false))
     .map((m) => ({ id: m.id, label: m.dropdown!.label, desc: m.dropdown!.desc || "" }));
 }
 
@@ -446,6 +532,32 @@ function retiredModelSuccessor(modelId: string): string | null {
     : null;
 }
 
+/**
+ * #47: what a retired id's one-time Notice says (its successor, the
+ * successor's dropdown label, the old and new base prices, and both
+ * context windows where the registry records them), or null when that
+ * migration stays silent.
+ */
+function retirementNoticeFor(modelId: string): {
+  to: string; toLabel: string;
+  was: { input: number; output: number }; now: { input: number; output: number };
+  wasContext: number | null; nowContext: number | null;
+} | null {
+  if (!Object.prototype.hasOwnProperty.call(RETIRED_MODEL_NOTICE, modelId)) return null;
+  const to = RETIRED_MODEL_MIGRATION[modelId];
+  const from = _findEntry(modelId), succ = _findEntry(to);
+  const was = RETIRED_MODEL_NOTICE[modelId].was || (from && from.pricing);
+  if (!succ || !was) return null;
+  return {
+    to,
+    toLabel: succ.dropdown ? succ.dropdown.label : to,
+    was: { input: was.input, output: was.output },
+    now: { input: succ.pricing.input, output: succ.pricing.output },
+    wasContext: from && from.contextTokens != null ? from.contextTokens : null,
+    nowContext: succ.contextTokens != null ? succ.contextTokens : null,
+  };
+}
+
 function antigravityCliSupportedModels() {
   return new Set(
     MODELS.filter((m) => m.vendor === "google" && m.antigravityCliSupported).map((m) => m.id),
@@ -465,11 +577,13 @@ export {
   CROSS_VENDOR_ALIASES,
   LEGACY_ALIAS_MIGRATION,
   RETIRED_MODEL_MIGRATION,
+  RETIRED_MODEL_NOTICE,
 
   // Lookup API
   allModels,
   modelsByVendor,
   priceFor,
+  longContextFor,
   aliasFor,
   defaultModelFor,
   dropdownFor,
@@ -478,6 +592,7 @@ export {
   coldStartMsFor,
   legacyAliasMigrationFor,
   retiredModelSuccessor,
+  retirementNoticeFor,
   codexCliSupportedModels,
   antigravityCliSupportedModels,
 };

@@ -28,6 +28,7 @@ type GeminiToolLoopContext = {
     computeIterationCost?: ((usage: GenerateContentResponseUsageMetadata) => number) | null;
     priorCumulativeCost?: number;
     _loopCost?: number;
+    requestUsages?: unknown[];
     hostAdapter?: {
         notify?: (message: string, opts: {
             level: string;
@@ -56,10 +57,13 @@ declare function runGeminiToolLoop({ client, model, systemPrompt, history, ctx, 
         promptTokenCount: number;
         candidatesTokenCount: number;
         cachedContentTokenCount: number;
+        thoughtsTokenCount: number;
+        toolUsePromptTokenCount: number;
     };
     peakUsage: {
         promptTokenCount: number;
     };
+    requestUsages: GenerateContentResponseUsageMetadata[];
     iterations: number;
 }>;
 /**

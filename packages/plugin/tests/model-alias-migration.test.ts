@@ -175,3 +175,54 @@ test("loadSettings does not save when nothing was retired", async () => {
   await plugin.loadSettings();
   assert.equal(saved, false);
 });
+
+// ---------- #47: one-time Notice for pricier / uncomparable migrations ----------
+
+const describeRetirement = (changes) =>
+  GryphonPlugin.prototype._describeModelRetirement.call(GryphonPlugin.prototype, changes);
+
+test("#47 a pricier migration's Notice names both models and both prices", () => {
+  const msg = describeRetirement([{ key: "model", from: "gemini-2.5-flash", to: "gemini-3.7-flash" }]);
+  assert.ok(msg, "a Notice is shown");
+  for (const part of ["gemini-2.5-flash", "Gemini 3.7 Flash", "costs more", "$0.30 / $2.50", "$1.50 / $7.50"]) {
+    assert.ok(msg.includes(part), `missing "${part}" in: ${msg}`);
+  }
+});
+
+test("#47 a removed id's Notice uses the price it had", () => {
+  const msg = describeRetirement([{ key: "fallbackModel", from: "o3", to: "gpt-6.1-sol" }]);
+  assert.ok(msg && msg.includes("fallback model") && msg.includes("$2.00 / $8.00") && msg.includes("$2.00 / $10.00"), String(msg));
+});
+
+test("#47 the cheaper Anthropic moves stay silent", () => {
+  assert.equal(describeRetirement([
+    { key: "model", from: "claude-haiku-4-5", to: "claude-haiku-5-5" },
+    { key: "fallbackModel", from: "claude-fable-5-1", to: "claude-fable-5-2" },
+  ]), null);
+  assert.equal(describeRetirement([]), null);
+});
+
+const fmt = (c, n) => GryphonPlugin.prototype._formatRetirementNotice.call({}, c, n);
+
+test("#47 the Notice says \"costs more\" only when the new price is higher", () => {
+  const cheaper = fmt({ key: "model", from: "old-x" },
+    { toLabel: "New X", was: { input: 5, output: 25 }, now: { input: 2, output: 10 }, wasContext: null, nowContext: null });
+  assert.ok(!cheaper.includes("costs more") && cheaper.includes("$5.00 / $25.00 -> $2.00 / $10.00"), cheaper);
+  const pricier = fmt({ key: "model", from: "old-x" },
+    { toLabel: "New X", was: { input: 2, output: 10 }, now: { input: 2, output: 12 }, wasContext: null, nowContext: null });
+  assert.ok(pricier.includes("costs more"), pricier);
+});
+
+test("#47 a smaller context window is named in the Notice", () => {
+  const msg = fmt({ key: "model", from: "old-x" },
+    { toLabel: "New X", was: { input: 2, output: 10 }, now: { input: 1, output: 5 }, wasContext: 1_000_000, nowContext: 200_000 });
+  assert.ok(msg.includes("context window is smaller: 1,000,000 -> 200,000 tokens") && !msg.includes("costs more"), msg);
+});
+
+test("#47 a silent and a flagged change together announce only the flagged one", () => {
+  const msg = describeRetirement([
+    { key: "model", from: "claude-opus-4-8", to: "claude-opus-5-5" },
+    { key: "fallbackModel", from: "gpt-5.4-mini", to: "gpt-5.6-terra" },
+  ]);
+  assert.ok(msg && msg.includes("gpt-5.4-mini") && !msg.includes("claude-opus-4-8"), String(msg));
+});

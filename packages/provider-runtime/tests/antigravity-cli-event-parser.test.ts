@@ -196,6 +196,24 @@ test("end-to-end happy-path event sequence resolves _handleClose with computed c
   assert.equal(captured.done, resolved);
 });
 
+test("#59 agy's cached tokens pay the full input rate until agy's usage semantics are verified", () => {
+  const { provider } = makeProvider({ model: "gemini-4-hydrogen" });
+  let resolved: any = null;
+  provider._currentResolve = (r: any) => { resolved = r; };
+  provider._currentReject = () => {};
+  provider.alive = true;
+  provider.process = { kill: () => {} };
+  const usage = { input_tokens: 1000, output_tokens: 100, thinking_tokens: 0, cache_read_tokens: 1000, total_tokens: 1100 };
+  feedLines(provider, [
+    JSON.stringify({ event: "init", conversation_id: "abc-2", init: { cwd: "/tmp", tools: [], permission_mode: "always-proceed" } }),
+    JSON.stringify({ event: "result", result: { conversation_id: "abc-2", status: "SUCCESS", response: "OK", duration_seconds: 0.5, num_turns: 1, usage } }),
+  ]);
+  provider._handleClose(0);
+  // gemini-4-hydrogen: $1.50 input (cached would be $0.075), $7.50 output.
+  const want = (1000 * 1.50 + 100 * 7.50) / 1_000_000;
+  assert.ok(resolved && Math.abs(resolved.cost - want) < 1e-12, `cost=${resolved && resolved.cost}, want ${want}`);
+});
+
 // ─────────────────────────────────────────────────────────────────
 // Event parser — robustness
 // ─────────────────────────────────────────────────────────────────
@@ -257,13 +275,16 @@ test("_buildArgs forwards Antigravity's OWN model vocabulary untouched", () => {
 
 // agy 1.5.9 (2026-11-16) names effort in the model id and rejects --effort
 // for Gemini: "--effort is not supported for model gemini-3.8-flash".
+// agy 1.5.25 (2026-12-07) keeps the scheme for its only model, Gemini 4
+// Hydrogen (gemini-4-hydrogen-low|medium|high|xhigh).
 test("_buildArgs sends effort as agy's model suffix and never --effort", () => {
-  for (const [effort, id] of [["low", "gemini-3.8-flash-low"], ["medium", "gemini-3.8-flash-medium"], ["high", "gemini-3.8-flash-high"], [undefined, "gemini-3.8-flash-medium"], ["max", "gemini-3.8-flash-medium"]]) {
-    const p = new AntigravityCliProvider("/bin/agy", "/tmp/vault", { model: "gemini-3.8-flash", effort });
+  for (const [effort, id] of [["low", "gemini-4-hydrogen-low"], ["medium", "gemini-4-hydrogen-medium"], ["high", "gemini-4-hydrogen-high"], [undefined, "gemini-4-hydrogen-medium"], ["max", "gemini-4-hydrogen-medium"], ["xhigh", "gemini-4-hydrogen-medium"]]) {
+    // "xhigh": agy 1.5.25 has an -xhigh tier, but no Gryphon effort maps to it (2.14.1 QA L4).
+    const p = new AntigravityCliProvider("/bin/agy", "/tmp/vault", { model: "gemini-4-hydrogen", effort });
     const args = p._buildArgs("hello");
     assert.equal(args[args.indexOf("--model") + 1], id, String(effort));
     assert.equal(args.indexOf("--effort"), -1, `no --effort for ${effort}`);
-    assert.equal(p.resolvedModel, "gemini-3.8-flash", "pricing/labels use the registry id");
+    assert.equal(p.resolvedModel, "gemini-4-hydrogen", "pricing/labels use the registry id");
   }
 });
 
@@ -279,19 +300,27 @@ test("_buildArgs never sends --effort, even with a non-Gemini model id and an ef
 // in the registry. Registry ids it rejects must coerce to the agy default;
 // ids outside the registry are agy vocabulary and must pass through.
 test("_buildArgs coerces registry ids agy rejects to the agy default", () => {
-  // gemini-3.7-flash was the Antigravity default until agy 1.5.9 dropped it.
-  for (const rejected of ["gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview", "gemini-2.5-flash"]) {
+  // gemini-3.7-flash was the Antigravity default until agy 1.5.9 dropped it;
+  // gemini-3.8-flash was, until agy 1.5.25 dropped it (2.14.0 sent it, and
+  // every Antigravity send failed).
+  for (const rejected of ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview", "gemini-2.5-flash"]) {
     const p = new AntigravityCliProvider("/bin/agy", "/tmp/vault", { model: rejected, effort: "high" });
     const args = p._buildArgs("hello");
-    assert.equal(args[args.indexOf("--model") + 1], "gemini-3.8-flash-high", `${rejected} must not reach agy`);
-    assert.equal(p.resolvedModel, "gemini-3.8-flash", "resolvedModel agrees with the spawn");
+    assert.equal(args[args.indexOf("--model") + 1], "gemini-4-hydrogen-high", `${rejected} must not reach agy`);
+    assert.equal(p.resolvedModel, "gemini-4-hydrogen", "resolvedModel agrees with the spawn");
   }
 });
 
 test("_buildArgs forwards agy-only vocabulary untouched", () => {
-  const p = new AntigravityCliProvider("/bin/agy", "/tmp/vault", { model: "gemini-3.8-flash-low" });
-  const args = p._buildArgs("hello");
-  assert.equal(args[args.indexOf("--model") + 1], "gemini-3.8-flash-low");
+  // gemini-4-hydrogen-xhigh: agy's top tier, which no Gryphon effort maps to.
+  for (const id of ["gemini-3.8-flash-low", "gemini-4-hydrogen-xhigh"]) {
+    const p = new AntigravityCliProvider("/bin/agy", "/tmp/vault", { model: id });
+    const args = p._buildArgs("hello");
+    assert.equal(args[args.indexOf("--model") + 1], id);
+    // coerceToAntigravityCliModel's contract: an id outside the registry passes
+    // through, so resolvedModel (cost, consumers) names what agy actually ran.
+    assert.equal(p.resolvedModel, id, `${id}: resolvedModel names agy's own id`);
+  }
 });
 
 test("_buildArgs adds --conversation with raw conversation_id (prefix stripped) — real resume flag, not --resume", () => {

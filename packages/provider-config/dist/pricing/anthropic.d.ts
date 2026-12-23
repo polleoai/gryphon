@@ -7,7 +7,8 @@
  * changes.
  *
  * USD per million tokens. Cache-write tokens billed at 1.25× input rate
- * (5-min ephemeral); cache-read tokens billed at 0.1× input rate.
+ * (5-min ephemeral); cache-read tokens billed at the model's `cached_input`
+ * rate, or 0.1× input where the registry lists none (#59).
  * Source: Anthropic pricing page. Update registry.js when prices change.
  */
 interface ModelPricing {
@@ -38,14 +39,20 @@ declare function resolveModel(alias: string | null | undefined): string;
  */
 declare function priceFor(modelId: string): ModelPricing;
 /**
- * Compute USD cost for an Anthropic completion.
+ * #46: the rates one request pays — the model's long-context tier when its
+ * prompt is over the tier's threshold, else its standard rates.
+ */
+declare function ratesFor(modelId: string, promptTokens: number): ModelPricing;
+/**
+ * Compute USD cost for ONE Anthropic API request (tiers are per request:
+ * price a multi-request turn by summing each request's cost).
  *
  * Cache-write tokens (cache_creation_input_tokens) billed at 1.25× input
- * rate; cache-read tokens (cache_read_input_tokens) billed at 0.1× input
- * rate. Returns a number (not an object).
+ * rate; cache-read tokens (cache_read_input_tokens) billed at the model's
+ * cached_input rate, else 0.1× input (#59). Returns a number (not an object).
  *
  * Return shape matches the existing anthropic-api.js behavior exactly:
  * a plain number representing total USD cost.
  */
 declare function computeCost(usage: Record<string, unknown> | null | undefined, modelId: string): number;
-export { MODEL_PRICES, MODEL_ALIAS, DEFAULT_MODEL, resolveModel, priceFor, computeCost, };
+export { MODEL_PRICES, MODEL_ALIAS, DEFAULT_MODEL, resolveModel, priceFor, ratesFor, computeCost, };
