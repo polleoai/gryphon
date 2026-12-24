@@ -83,7 +83,7 @@ function testCli(codexPath, { timeoutMs = _LIVENESS_TIMEOUT_MS } = {}) {
         const isWindowsShim = process.platform === "win32" &&
             /\.(cmd|bat)$/i.test(codexPath);
         const opts = {
-            env: { ...process.env, PATH: (0, utils_1.buildEnhancedPath)() },
+            env: (0, utils_1.cliEnv)(),
             // Close stdin so a CLI that misinterprets missing flags as
             // "wait for interactive input" fails fast instead of hanging.
             stdio: ["ignore", "pipe", "pipe"],

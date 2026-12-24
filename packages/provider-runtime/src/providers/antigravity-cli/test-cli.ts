@@ -45,9 +45,10 @@ const setTimeoutFn = setTimeout;
 const clearTimeoutFn = clearTimeout;
 
 
+import * as os from "os";
 import { spawn } from "child_process";
 import type { SpawnOptionsWithStdioTuple, StdioNull, StdioPipe } from "child_process";
-import { buildEnhancedPath } from "../../utils";
+import { cliEnv } from "../../utils";
 import { killProcessTree } from "../../subprocess-registry";
 import { pricing } from "@polleoai/gryphon-provider-config";
 
@@ -82,7 +83,10 @@ function testCli(antigravityPath: unknown, { timeoutMs = _LIVENESS_TIMEOUT_MS }:
       process.platform === "win32" &&
       /\.(cmd|bat)$/i.test(antigravityPath);
     const opts: SpawnOptionsWithStdioTuple<StdioNull, StdioPipe, StdioPipe> = {
-      env: { ...process.env, PATH: buildEnhancedPath() },
+      env: cliEnv(),
+      // The user's home. Never Obsidian's own folder: launched from a shell that can be a
+      // vault, whose settings could start programs. Nor one others can write to.
+      cwd: os.homedir(),
       // Close stdin — issue #19: `agy` otherwise blocks waiting on input
       // in headless mode.
       stdio: ["ignore", "pipe", "pipe"],

@@ -2,11 +2,13 @@
  * Mock OpenAI client for unit tests.
  *
  * Mimics the surface area Gryphon's OpenAIProvider + tool-loop exercise:
- *   client.chat.completions.stream({...}) → MockStream
+ *   client.responses.stream({...}) → MockStream
+ * Scripts stay written as ChatCompletion objects; MockStream turns them into what the
+ * Responses API sends. tests/openai-responses.test.ts runs OpenAI's real library instead.
  *
  * MockStream is a tiny EventEmitter-like object that supports the events
- * Gryphon listens on (`content`, `error`) and the awaited methods
- * (`finalChatCompletion()`, `abort()`). Each test scripts the responses
+ * Gryphon listens on (`response.output_text.delta`, `response.completed`, `error`) and
+ * the awaited methods (`finalResponse()`, `abort()`). Each test scripts the responses
  * via `client.queueResponse({ chunks, completion })`.
  *
  * Per-stream script:
@@ -15,7 +17,7 @@
  *               (caller-specified so tests can validate finish_reason,
  *               tool_calls, usage, etc.)
  *
- * The mock fires `content` events synchronously inside `finalChatCompletion()`
+ * The mock fires text events synchronously inside `finalResponse()`
  * BEFORE resolving, so the test sees the full event ordering before it
  * assertions runs.
  */
@@ -42,7 +44,7 @@ class MockStream {
     this._aborted = true;
   }
 
-  async finalChatCompletion() {
+  async finalResponse() {
     // Emit text deltas in order. The real OpenAI stream emits (delta, snapshot);
     // we cumulate snapshots deterministically for tests.
     let snapshot = "";
@@ -53,7 +55,7 @@ class MockStream {
         throw err;
       }
       snapshot += delta;
-      this.emit("content", delta, snapshot);
+      this.emit("response.output_text.delta", { output_index: 0, content_index: 0, delta, snapshot });
     }
 
     if (this.script.error) {
@@ -61,16 +63,30 @@ class MockStream {
       throw this.script.error;
     }
 
-    return this.script.completion;
+    const response = asResponse(this.script.completion);
+    this.emit(`response.${response.status}`, { response });
+    return response;
   }
+}
+
+/** A ChatCompletion script as the Responses API would send it. */
+function asResponse(c) {
+  const choice = (c && c.choices && c.choices[0]) || {}, m = choice.message || {}, u = c && c.usage, output = [];
+  if (m.content) output.push({ type: "message", id: "msg_mock", role: "assistant", content: [{ type: "output_text", text: m.content, annotations: [] }] });
+  for (const t of m.tool_calls || []) if (t.type === "function") output.push({ type: "function_call", id: "fc_mock", call_id: t.id, name: t.function.name, arguments: t.function.arguments });
+  const cut = choice.finish_reason === "length" || choice.finish_reason === "content_filter";
+  return {
+    id: (c && c.id) || "resp_mock", status: cut ? "incomplete" : "completed", error: null, output,
+    incomplete_details: cut ? { reason: choice.finish_reason === "length" ? "max_output_tokens" : "content_filter" } : null,
+    ...(u ? { usage: { input_tokens: u.prompt_tokens, output_tokens: u.completion_tokens, total_tokens: u.total_tokens, input_tokens_details: { cached_tokens: (u.prompt_tokens_details || {}).cached_tokens || 0 }, output_tokens_details: { reasoning_tokens: (u.completion_tokens_details || {}).reasoning_tokens || 0 } } } : {}),
+  };
 }
 
 class MockClient {
   constructor() {
     this._scripts = [];
     this._calls = [];
-    this.chat = {
-      completions: {
+    this.responses = {
         stream: (params) => {
           this._calls.push(params);
           if (this._scripts.length === 0) {
@@ -79,15 +95,6 @@ class MockClient {
           const script = this._scripts.shift();
           return new MockStream(script);
         },
-        create: async (params) => {
-          // for testApiKey() — non-streaming path
-          this._calls.push(params);
-          if (this._scripts.length === 0) return { id: "mock-noop" };
-          const script = this._scripts.shift();
-          if (script.error) throw script.error;
-          return script.completion || { id: "mock" };
-        },
-      },
     };
   }
 

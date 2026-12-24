@@ -42,16 +42,13 @@ declare module "@polleoai/gryphon-provider-runtime/providers/claude-code/hook-se
 }
 
 declare module "@polleoai/gryphon-provider-runtime/utils" {
-  export function findClaudeBinary(): string | null;
-  export function findCodexBinary(): string | null;
-  export function findGeminiBinary(): string | null;
-  export function findAntigravityBinary(): string | null;
-  export function findNodeBinary(): string | null;
-  export function _versionSignatureFor(binName: string): RegExp | undefined;
-  export function probeVersion(binPath: string, run?: (p: string) => string, signature?: RegExp): number[] | null;
-  export function resolveCliBinary(kind: string, configuredPath?: string, minVersionOverride?: string, opts?: {
-    vaultRoot?: string | null;
-  }): { ok: true; path: string; version: number[] } | { ok: false; error: "not-found" | "too-old"; detail: string };
+  export function findClaudeBinary(vaultRoot?: string | null): string | null;
+  export function findCodexBinary(vaultRoot?: string | null): string | null;
+  export function findGeminiBinary(vaultRoot?: string | null): string | null;
+  export function findAntigravityBinary(vaultRoot?: string | null): string | null;
+  export function findNodeBinary(vaultRoot?: string | null): string | null;
+  export function unusableBinaries(binName: string, vaultRoot?: string | null): Array<{ path: string; why: "no-answer" | "too-old" }>;
+  export function knownVersion(binPath: string): number[] | null;
 }
 
 declare module "@polleoai/gryphon-provider-runtime/node-fetch" {

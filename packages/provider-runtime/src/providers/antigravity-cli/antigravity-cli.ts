@@ -159,6 +159,9 @@ const setTimeoutFn = setTimeout;
 const clearTimeoutFn = clearTimeout;
 
 
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import type { ChildProcessByStdio } from "child_process";
 import type { Readable } from "stream";
 import { managedSpawn, killProcessTree } from "../../subprocess-registry";
@@ -167,7 +170,7 @@ import { hookDispatcher as dispatcher, winSpawn } from "@polleoai/gryphon-protec
 import { launcherRefusalText } from "../../launcher-refusal-text";
 import type { Result, SendOptions, StreamMessageType } from "../../types";
 
-import { buildEnhancedPath, resolveCliBinary } from "../../utils";
+import { cliEnv, otherCopyNotice, plainValue, resolveCliBinary } from "../../utils";
 import { securityInputsOf } from "@polleoai/gryphon-protect";
 import { filterExtraArgs } from "@polleoai/gryphon-provider-config";
 import { injectSchemaHint, parseAndValidate, CliStructuredOutputError } from "../../cli-structured-output";
@@ -294,8 +297,8 @@ function _wrapSession(id: unknown): string | null {
   if (!id) return null;
   if (typeof id !== "string") return null;
   if (FOREIGN_PREFIX_RE.test(id)) return null;
-  if (id.startsWith(SESSION_PREFIX)) return id;
-  return SESSION_PREFIX + id;
+  const raw = plainValue(id.startsWith(SESSION_PREFIX) ? id.slice(SESSION_PREFIX.length) : id);
+  return raw && SESSION_PREFIX + raw; // it goes on the command line: no option, no command
 }
 
 /**
@@ -360,7 +363,8 @@ function _plainAgyCause(reason: string | undefined): string {
   const refusal = launcherRefusalText(r);
   if (refusal) return refusal.cause;
   if (/ipc server/i.test(r)) return "Gryphon's approval service isn't running";
-  if (/plugin dir|hook scripts missing/i.test(r)) return "this install of Gryphon is missing it";
+  if (/aren't Gryphon's own/i.test(r)) return "the check files in Gryphon's plugin folder aren't this version's; delete its `hooks` folder if you don't know where it comes from";
+  if (/plugin dir|hook scripts/i.test(r)) return "this install of Gryphon is missing it";
   if (/store-guard script/i.test(r)) return "Gryphon couldn't write to its settings folder";
   if (/node binary/i.test(r)) return "Node.js wasn't found on this computer";
   if (/hooks\.json|couldn't install|returned null|threw/i.test(r)) return "Gryphon couldn't add its check to Antigravity's hook settings";
@@ -374,7 +378,7 @@ function _agyFix(reason: string | undefined, repairable = true): string {
   const refusal = launcherRefusalText(r);
   if (refusal) return refusal.fix;
   if (/ipc server/i.test(r)) return "Restart Obsidian so Gryphon's approval service starts again.";
-  if (/plugin dir|hook scripts missing/i.test(r)) return "Choose another assistant.";
+  if (/plugin dir|hook scripts/i.test(r)) return "Choose another assistant.";
   if (/node binary/i.test(r)) return "Install Node.js (or add it to your PATH), then restart Obsidian.";
   if (/store-guard script/i.test(r)) return "Make Gryphon's settings folder writable, then start a new chat.";
   return "Check that Antigravity's hook settings file (~/.gemini/config/hooks.json) is valid and writable, then start a new chat.";
@@ -527,6 +531,31 @@ class AntigravityCliProvider {
     return (!!o && o.protectedMode !== undefined) || (!!source && source.protectedMode === "override");
   }
 
+  /**
+   * `agy` runs hooks, MCP servers and plugins named in the vault, or in a folder above
+   * it, without asking (seen live with 1.6.3), beside Gryphon's own check. Its folders
+   * may hold what is known to be text for the model; anything else refuses, so a file
+   * nobody here has heard of does, too. The user's own settings in their home are theirs.
+   */
+  _vaultSettingsRefusal(): string | null {
+    if (!this.options?.plugin && !this.options?.security) return null; // a program's own use
+    const text = (name: string) => /^(skills|rules|workflows|\.ds_store|[^.].*\.md)$/i.test(name);
+    let home = os.homedir(), at = this.cwd;
+    try { home = fs.realpathSync(home); at = fs.realpathSync(at); } catch { /* as given */ }
+    for (let dir = at, last = ""; dir !== last && dir !== home; last = dir, dir = path.dirname(dir)) {
+      for (const own of [".agents", ".agent", "_agents", "_agent"]) {
+        const folder = path.join(dir, own);
+        let what: string | undefined;
+        try { fs.lstatSync(folder); } catch { continue; }
+        try { what = fs.readdirSync(folder).sort().find((n) => !text(n)); } catch { what = ""; } // can't be read: not known to be text
+        if (what === undefined) continue;
+        return `Gryphon won't start Antigravity: it could run what is in ${dir === at ? `${path.join(own, what)} in this vault` : path.join(folder, what)}. Hooks, servers and plugins ` +
+          "there start programs without asking you. Remove it if you don't know it, or choose another assistant for this vault.";
+      }
+    }
+    return null;
+  }
+
   _autoApproveDecision(hookExtras: HookExtras): { autoApprove: boolean; refuse: boolean; message: string } {
     const plugin = this.options?.plugin;
     // A program that passes neither a host nor security values never asked for
@@ -656,7 +685,7 @@ class AntigravityCliProvider {
     // No API key to forward — Antigravity docs describe silent keyring
     // auth (local) or an OAuth flow (remote/SSH), both owned by the CLI
     // itself. Mirrors codex-cli's `_buildEnv` (PATH only).
-    return { ...process.env, PATH: buildEnhancedPath() };
+    return cliEnv();
   }
 
   send(prompt: string, options?: SendOptions): Promise<Result> {
@@ -761,6 +790,8 @@ class AntigravityCliProvider {
           : "Antigravity CLI not found. Install it with `curl -fsSL https://antigravity.google/cli/install.sh | bash`, or set the full path in Settings → Gryphon → Antigravity CLI path.";
         return Promise.reject(new Error(msg));
       }
+      const other = otherCopyNotice("Antigravity CLI", resolved);
+      if (other) (this.hostAdapter).notify(other, { level: "warn", timeoutMs: 15000 });
       this.antigravityPath = resolved.path; // self-heal to the newest valid binary
     }
 
@@ -819,11 +850,12 @@ class AntigravityCliProvider {
       const hookExtras = dispatcher.prepareSpawn({
         kind: "antigravity-cli",
         plugin: this.options.plugin,
-        options: this.options,
+        options: { ...this.options, projectDir: this.cwd },
       }) as HookExtras;
       this._hookCleanup = hookExtras.cleanup;
 
-      const autoApprove = this._autoApproveDecision(hookExtras);
+      const vaultRuns = this._vaultSettingsRefusal();
+      const autoApprove = vaultRuns ? { autoApprove: false, refuse: true, message: vaultRuns } : this._autoApproveDecision(hookExtras);
       if (autoApprove.refuse) {
         try { hookExtras.cleanup?.(); } catch { /* nothing installed */ }
         this._hookCleanup = undefined;
@@ -843,9 +875,12 @@ class AntigravityCliProvider {
         args.push(...hookExtras.args);
       }
 
+      // The real folder, also in PWD: through a link `agy` would look above the link, not above the folder judged here.
+      let cwd = this.cwd;
+      try { cwd = fs.realpathSync(cwd); } catch { /* the start says what is wrong */ }
       const spawnOpts = {
-        cwd: this.cwd,
-        env: { ...this._buildEnv(), ...(hookExtras.env || {}) },
+        cwd,
+        env: { ...this._buildEnv(), ...(hookExtras.env || {}), PWD: cwd },
         // stdin "ignore" closes stdin from the child's perspective (same
         // as redirecting from /dev/null) — required per issue #19: `agy`
         // otherwise blocks waiting on input in headless mode.

@@ -59,7 +59,7 @@ function makeProviderWithJsonResponse(jsonText) {
 
 // ---------- structured output: request shape ----------
 
-test("OpenAI: structuredOutput option injects response_format into the API call", async () => {
+test("OpenAI: structuredOutput option puts the schema into the request", async () => {
   const { p, client } = makeProviderWithJsonResponse(
     JSON.stringify({ action: "summarize", source_id: 42 }),
   );
@@ -70,11 +70,7 @@ test("OpenAI: structuredOutput option injects response_format into the API call"
 
   assert.equal(client.callCount, 1);
   const req = client.calls[0];
-  assert.ok(req.response_format, "response_format must be present on the request");
-  assert.equal(req.response_format.type, "json_schema");
-  assert.equal(req.response_format.json_schema.name, "Action");
-  assert.deepEqual(req.response_format.json_schema.schema, ACTION_SCHEMA);
-  assert.equal(req.response_format.json_schema.strict, true);
+  assert.deepEqual(req.text, { format: { type: "json_schema", name: "Action", schema: ACTION_SCHEMA, strict: true } });
 });
 
 // ---------- structured output: result shape ----------
@@ -128,8 +124,7 @@ test("OpenAI: send without structuredOutput does NOT set response_format", async
 
   assert.equal(client.callCount, 1);
   const req = client.calls[0];
-  assert.equal(req.response_format, undefined,
-    "response_format must not be set when structuredOutput is absent");
+  assert.equal(req.text, undefined, "no schema when structuredOutput is absent");
   assert.equal(result.json, undefined, "result.json must be absent on plain sends");
 });
 

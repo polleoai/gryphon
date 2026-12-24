@@ -98,6 +98,8 @@ declare class ClaudePassiveSession {
     _isDeclared(name: unknown): boolean;
     _bareName(name: string): string;
     _sanitize(content: ContentBlock[]): ContentBlock[];
+    /** Looks again as long as nothing was found: a first answer can be slow. */
+    _findClaude(): void;
     _spawn(): void;
     _onStdout(data: Buffer | string): void;
     _handleEvent(parsed: StreamEvent): void;

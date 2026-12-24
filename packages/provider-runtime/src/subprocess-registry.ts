@@ -33,10 +33,13 @@
  * gets the same leak-free guarantee.
  */
 
+import * as path from "path";
 import { spawn, spawnSync } from "child_process";
 import type { ChildProcess } from "child_process";
 
 const IS_WINDOWS = process.platform === "win32";
+// By its full path: a plain name can be looked up in the current folder first.
+const _TASKKILL = path.win32.join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe");
 
 type SpawnOptions = Record<string, unknown>;
 
@@ -105,7 +108,7 @@ function killProcessTree(child: KillableChild | null | undefined, signal: NodeJS
   if (IS_WINDOWS) {
     try {
       // /T = tree, /F = force. Fire-and-forget; we don't await it.
-      spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
+      spawn(_TASKKILL, ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
     } catch { /* taskkill missing/locked — fall through to direct kill */ }
     try { child.kill(); } catch { /* already dead */ }
     return;
@@ -149,7 +152,7 @@ function _killAllSync(): void {
     // H1: skip already-exited children — their pgid may be recycled.
     if (child.exitCode != null || child.signalCode != null) continue;
     if (IS_WINDOWS) {
-      try { spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" }); }
+      try { spawnSync(_TASKKILL, ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" }); }
       catch { /* best-effort at exit */ }
     } else {
       try { process.kill(-pid, "SIGKILL"); }

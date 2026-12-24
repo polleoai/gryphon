@@ -8,7 +8,7 @@
  * "store-guard-only": node + a verified store-guard script, and nothing
  * else — `ipcServer` and `absolutePluginDir` are not consulted.
  */
-declare function _preflight(plugin: Record<string, unknown> | null | undefined, security?: Record<string, unknown> | null): {
+declare function _preflight(plugin: Record<string, unknown> | null | undefined, security?: Record<string, unknown> | null, vaultRoot?: string): {
     ok: boolean;
     mode: string;
     reason: string;
@@ -63,15 +63,6 @@ declare function refusalWithoutCheck(kind: string, extras: {
     mode?: string | null;
     degradationReason?: string | null;
 }, plugin: unknown, options: Record<string, unknown>): string | null;
-/**
- * Verify every hook script the adapter will reference actually exists
- * on disk. Returns a list of missing files; empty list = all good.
- *
- * Catches the cloud-sync conflict-rename case (iCloud/OneDrive/Dropbox/
- * Syncthing renaming the `hooks/` folder to `hooks 2/` on conflict) at
- * pre-flight rather than at first hook fire.
- */
-declare function _verifyHookScripts(pluginDir: string): string[];
 /**
  * Prepare hook installation for a single provider spawn.
  *
@@ -194,5 +185,4 @@ declare function preparePermissionsFallback({ kind, plugin, denyGlobs }: {
     cleanup?: undefined;
     settingsFile?: undefined;
 } | null;
-export { prepareSpawn, refusalWithoutCheck, checkFilesMissing, preparePermissionsFallback, _preflight, // exported for tests
-_verifyHookScripts, };
+export { prepareSpawn, refusalWithoutCheck, checkFilesMissing, preparePermissionsFallback, _preflight, };

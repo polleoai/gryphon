@@ -14,3 +14,5 @@
 *.sh   text eol=lf
 *.yml  text eol=lf
 *.yaml text eol=lf
+# The build compares packages/protect/src/generated/check-script-hashes.ts byte for byte.
+*.ts text eol=lf

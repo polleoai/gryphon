@@ -324,6 +324,13 @@ declare class AntigravityCliProvider {
     _checkCanRun(): boolean;
     /** Whether the host's code, not the user, decided Protected Mode: then "turn it on" is no help. */
     _hostSetsProtection(): boolean;
+    /**
+     * `agy` runs hooks, MCP servers and plugins named in the vault, or in a folder above
+     * it, without asking (seen live with 1.6.3), beside Gryphon's own check. Its folders
+     * may hold what is known to be text for the model; anything else refuses, so a file
+     * nobody here has heard of does, too. The user's own settings in their home are theirs.
+     */
+    _vaultSettingsRefusal(): string | null;
     _autoApproveDecision(hookExtras: HookExtras): {
         autoApprove: boolean;
         refuse: boolean;
@@ -335,9 +342,7 @@ declare class AntigravityCliProvider {
      *   passes it explicitly. See `_autoApproveDecision`.
      */
     _buildArgs(prompt: string, autoApprove?: boolean): string[];
-    _buildEnv(): {
-        PATH: string;
-    };
+    _buildEnv(): NodeJS.ProcessEnv;
     send(prompt: string, options?: SendOptions): Promise<Result>;
     /**
      * Execute one `agy -p` turn and return a Promise that resolves with the

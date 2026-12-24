@@ -1,6 +1,6 @@
 {
   "name": "@polleoai/gryphon-protect",
-  "version": "2.14.2",
+  "version": "2.14.3",
   "description": "Runtime protection for Gryphon: stops AI assistants from changing protected files, running risky commands, or weakening their own security settings. Works inside Obsidian or in your own Node host.",
   "private": true,
   "license": "MIT",
@@ -33,6 +33,7 @@
     "build:dist": "tsc -p tsconfig.build.json",
     "test": "node --require ../../test-support/tmp-cleanup.cjs --import tsx --test tests/*.test.ts",
     "gen:store-guard": "node --import tsx scripts/build-store-guard.ts",
+    "gen:check-scripts": "node --import tsx scripts/build-check-scripts.ts",
     "prepack": "node -e \"const fs=require('fs');if(!fs.existsSync('dist/index.js')){console.error('prepack: dist/index.js missing - run npm run prebuild at the repo root first');process.exit(1)}fs.copyFileSync('../../LICENSE','LICENSE')\""
   },
   "dependencies": {

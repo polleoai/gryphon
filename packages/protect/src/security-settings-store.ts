@@ -1040,7 +1040,7 @@ type EffectiveSecurity = Readonly<SecurityValueTypes & {
  */
 function effectiveSecuritySettings(
   settings: unknown, scope: SecurityScope | null, overrides?: SecurityValues & { paths?: unknown },
-  opts: { file?: string; detect?: (kind: string) => string | null } = {},
+  opts: { file?: string; detect?: (kind: string, vaultRoot?: string | null) => string | null } = {},
 ) {
   const raw = (settings && typeof settings === "object" ? settings : {}) as Record<string, unknown>;
   const ov = sanitizeSecurityOverrides(overrides);
@@ -1083,15 +1083,15 @@ function effectiveSecuritySettings(
   // one-time confirm, never spawn inputs.
   out.paths = { ...machinePaths };
   out.unconfirmedPaths = scope
-    ? _unconfirmedPaths(raw, machinePaths, dismissed, sanitizeCliPathOverrides(overrides && overrides.paths), opts.detect)
+    ? _unconfirmedPaths(raw, scope.vaultKey, machinePaths, dismissed, sanitizeCliPathOverrides(overrides && overrides.paths), opts.detect)
     : [];
   return _freezeDeep(out) as EffectiveSecurity;
 }
 
 function _unconfirmedPaths(
-  raw: Record<string, unknown>, machinePaths: Partial<Record<ExecutableKey, string>>,
+  raw: Record<string, unknown>, vaultRoot: string, machinePaths: Partial<Record<ExecutableKey, string>>,
   dismissed: Record<string, string>, ovPaths: Partial<Record<ExecutableKey, string>>,
-  detect?: (kind: string) => string | null,
+  detect?: (kind: string, vaultRoot?: string | null) => string | null,
 ): ExecutableKey[] {
   const out: ExecutableKey[] = [];
   for (const [kind, key] of Object.entries(CLI_PATH_KEY_BY_KIND)) {
@@ -1100,7 +1100,7 @@ function _unconfirmedPaths(
     if (machinePaths[key] === fromFile) continue;
     if (dismissed[key] === hashValue(fromFile)) continue;
     // Equal to what detection finds → nothing to confirm (most users).
-    const detected = _detect(kind, detect);
+    const detected = _detect(kind, vaultRoot, detect);
     if (detected && _samePath(detected, fromFile)) continue;
     out.push(key);
   }
@@ -1301,38 +1301,30 @@ function sanitizeCliPathOverrides(paths: unknown): Partial<Record<ExecutableKey,
  * so a substituted finder (tests) applies. A caller may inject its own
  * `detect`.
  */
-const FINDER_BY_KIND: Record<string, () => string | null> = {
+const FINDER_BY_KIND: Record<string, (vaultRoot?: string | null) => string | null> = {
   "claude-code": runtimeUtils.findClaudeBinary,
   "codex-cli": runtimeUtils.findCodexBinary,
   "gemini-cli": runtimeUtils.findGeminiBinary,
   "antigravity-cli": runtimeUtils.findAntigravityBinary,
 };
-function _detect(kind: string, detect?: (kind: string) => string | null): string | null {
+function _detect(kind: string, vaultRoot: string | null, detect?: (kind: string, vaultRoot?: string | null) => string | null): string | null {
   try {
-    if (typeof detect === "function") return detect(kind) || null;
+    if (typeof detect === "function") return detect(kind, vaultRoot) || null;
     const fn = FINDER_BY_KIND[kind];
-    return typeof fn === "function" ? fn() || null : null;
+    return typeof fn === "function" ? fn(vaultRoot) || null : null;
   } catch (e) {
     console.warn(`[gryphon/security-settings] detecting ${kind} failed: ${(e as Error).message}`);
     return null;
   }
 }
 
-/** The version floor check — runs ONLY on an already-validated realpath. */
-function _versionOf(kind: string, real: string): { version: number[] | null; tooOld: boolean } {
-  try {
-    const u = runtimeUtils;
-    const label = ({ "claude-code": "claude", "codex-cli": "codex", "gemini-cli": "gemini", "antigravity-cli": "agy" } as Record<string, string>)[kind];
-    const v = u.probeVersion(real, undefined, u._versionSignatureFor(label));
-    // The runtime's floors are permissive today ("0.0.0"); a too-old
-    // verdict comes from resolveCliBinary's typed failure.
-    if (!v) return { version: null, tooOld: false };
-    const r = u.resolveCliBinary(kind, real);
-    const tooOld = !!(r && !r.ok && r.error === "too-old");
-    return { version: v, tooOld };
-  } catch {
-    return { version: null, tooOld: false };
-  }
+/**
+ * The version, if somebody asked for it earlier. Nothing is run for it here: a
+ * program that starts slowly would hold up the window. The one minimum version
+ * (Claude Code) is checked where it is found and again where it is started.
+ */
+function _versionOf(real: string): string | null {
+  try { const v = runtimeUtils.knownVersion(real); return v ? v.join(".") : null; } catch { return null; }
 }
 
 const _reportedRejections = new Set<string>();
@@ -1343,7 +1335,8 @@ type ResolvedCliPath = {
   source: "override" | "machine" | "detected" | null;
   version: string | null;
   rejected?: { key: ExecutableKey; value: string; reason: CliPathRejectReason };
-  unavailable?: "not-found" | "too-old";
+  /** "no-answer" and "too-old" come with a path: an installed Claude Code that won't start as it is. */
+  unavailable?: "not-found" | "too-old" | "no-answer";
 };
 
 /**
@@ -1353,8 +1346,8 @@ type ResolvedCliPath = {
  *   2. this machine's store for (vault, hostId) — a user gesture here;
  *   3. detection (find*Binary).
  * Each candidate is validated (absolute; realpath is an executable regular
- * file; neither inside the vault) BEFORE its `--version` is probed, so an
- * unvalidated binary is never executed. `path` is the realpath computed in
+ * file; neither inside the vault), and nothing is run to find or check it
+ * (only several copies of one CLI, or Claude Code's, are asked who they are). `path` is the realpath computed in
  * this call — spawn exactly that. A rejected candidate comes back in
  * `rejected` (logged once) and resolution falls through. data.json is never
  * consulted. No hostId (an embedder that hasn't pinned one) → the store is
@@ -1362,16 +1355,15 @@ type ResolvedCliPath = {
  */
 function resolveCliPath(
   kind: string,
-  ctx: { app?: unknown; hostPlugin?: unknown; hostId?: string; overrides?: { paths?: unknown } | null; detect?: (kind: string) => string | null } = {},
+  ctx: { app?: unknown; hostPlugin?: unknown; hostId?: string; overrides?: { paths?: unknown } | null; detect?: (kind: string, vaultRoot?: string | null) => string | null; unusable?: (binName: string, vaultRoot?: string | null) => Array<{ path: string; why: "no-answer" | "too-old" }>; vaultRoot?: string } = {},
 ): ResolvedCliPath {
   const key = CLI_PATH_KEY_BY_KIND[kind];
   if (!key) return { path: null, source: null, version: null, unavailable: "not-found" };
   const described = describeSecurityScope({ app: ctx.app, hostPlugin: ctx.hostPlugin, hostId: ctx.hostId });
   const scope = described.scope;
   _serve(scope);
-  const vaultRoot = scope ? scope.vaultKey : _basePathOf(ctx.app || (ctx.hostPlugin && (ctx.hostPlugin as HostPluginLike).app));
+  const vaultRoot = scope ? scope.vaultKey : _basePathOf(ctx.app || (ctx.hostPlugin && (ctx.hostPlugin as HostPluginLike).app)) || ctx.vaultRoot || null;
   let rejected: ResolvedCliPath["rejected"];
-  let tooOldSeen = false;
 
   const reject = (value: string, reason: CliPathRejectReason) => {
     if (!rejected) rejected = { key, value, reason };
@@ -1384,9 +1376,7 @@ function resolveCliPath(
   const tryCandidate = (value: string, source: "override" | "machine" | "detected"): ResolvedCliPath | null => {
     const v = validateCliPath(value, vaultRoot);
     if (!v.ok) { reject(value, v.reason); return null; }
-    const ver = _versionOf(kind, v.real);
-    if (ver.tooOld) { tooOldSeen = true; reject(value, "too-old"); return null; }
-    const out: ResolvedCliPath = { path: v.real, source, version: ver.version ? ver.version.join(".") : null };
+    const out: ResolvedCliPath = { path: v.real, source, version: _versionOf(v.real) };
     if (rejected) out.rejected = rejected;
     return out;
   };
@@ -1410,12 +1400,18 @@ function resolveCliPath(
     _warnedNoHostId = true;
     console.warn("[gryphon] no securityHostId: CLI paths confirmed on this machine are not used; set securityHostId in the view options.");
   }
-  const detected = _detect(kind, ctx.detect);
+  const detected = _detect(kind, vaultRoot, ctx.detect);
   if (detected) {
     const r = tryCandidate(detected, "detected");
     if (r) return r;
   }
-  const out: ResolvedCliPath = { path: null, source: null, version: null, unavailable: tooOldSeen ? "too-old" : "not-found" };
+  // An installed Claude Code that was only slow, or is too old, isn't missing. Its path is
+  // given on, so the chat stays with it and says so: starting it asks again and refuses.
+  for (const u of kind === "claude-code" ? (ctx.unusable || runtimeUtils.unusableBinaries)("claude", vaultRoot) : []) {
+    const r = tryCandidate(u.path, "detected");
+    if (r) return { ...r, unavailable: u.why };
+  }
+  const out: ResolvedCliPath = { path: null, source: null, version: null, unavailable: "not-found" };
   if (rejected) out.rejected = rejected;
   return out;
 }

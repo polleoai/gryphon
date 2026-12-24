@@ -4,6 +4,37 @@ All notable changes to the Gryphon Obsidian plugin are documented here. Format f
 
 > **Project history:** This plugin was originally developed as **Hermes** through pre-1.0 milestones and was briefly published under that name at v1.0.0. It was renamed to **Gryphon** in 2026-04 to avoid confusion with the unrelated Hermes agentic system. The Gryphon v1.0.0 release is the same code as the Hermes v1.0.0 release with a name change. CHANGELOG entries below referencing "Hermes" reflect what the project was called at the time of those releases.
 
+## [2.14.3] — 2026-12-24
+
+**A security update. If you ever open vaults that other people made, please install it before you use an AI assistant in one of them.** Vaults get shared: as a template, as a zip file, through a synced folder. Besides notes, such a folder can hold hidden settings that tell other programs what to start. If somebody had prepared a vault that way, your first message to Codex, Claude Code or Antigravity could start a program that came with it, without a question. This version stops the ways described below, and the security warning on Gryphon's GitHub page tells the whole story.
+
+### Security
+
+- **Codex no longer starts programs named in a vault's git settings.** Git is a tool that keeps track of changes in a folder, and such a folder is called a repository. Before Codex answers, it asks git about the repository it is in, and a repository's settings can name programs to run. When the vault had brought its own, they ran in every permission mode, even in Plan. Now Codex sees no repository when it takes that first look. Commands it runs for you still see it.
+- **Gryphon makes sure its check scripts are its own.** With Protected Mode on, Gryphon has small scripts that check what Claude Code and Codex want to do. They lie in Gryphon's folder inside your vault, so somebody else's vault could bring different ones. Gryphon now compares each with a list built into this version. If one doesn't match, it isn't run, and the chat tells you what to do.
+- **Antigravity doesn't start in a vault that brings its own programs for it.** Antigravity starts what a vault's settings for it name, and it doesn't ask. Because Gryphon can't turn that off, it refuses to start Antigravity there and says why. This includes settings in a folder above the vault.
+- **On Windows, text from a vault can no longer become a command.** If you installed your assistant with npm, the installer that comes with Node.js, Gryphon had to pass your message through Windows' command line, and it didn't protect every character on the way. Text that came with a prepared vault was enough. Windows also looked for programs in the vault first, and no longer does. We tested both on Windows 11.
+- **Gryphon now needs Claude Code 2.1.326 or newer.** Claude Code asks git about your folder, too, and older versions could start programs named in the folder's git settings. We tested 2.1.326, 2.1.353 and 2.1.358 (not every version in between), and none of them started such a program. We don't know which older versions are safe, so Gryphon doesn't start them. If yours is older, the chat asks you to run `claude update`.
+- **While Gryphon looks for your installed assistants, it never runs a program from inside the vault.**
+
+### Fixed
+
+- **An assistant that starts slowly is no longer called "not installed".** When a virus scanner was still checking Gemini CLI, Gryphon gave up too early and said it wasn't there. This was a known gap in 2.14.2.
+- **The program you choose in settings is the one that's used.** When yours was slow to answer, Gryphon could take another copy without telling you. Claude Code still has to say what it is, and if it doesn't, the chat names the copy that is used instead.
+- **A program that hangs no longer freezes Obsidian for as long as it hangs.** Gryphon stops it after a few seconds.
+- **Chats with an OpenAI key work again.** OpenAI's current models no longer accept tools through the interface Gryphon used, so the first message ended with an error (HTTP 400). Gryphon now uses OpenAI's newer interface, and asks OpenAI not to save your chats in your OpenAI account.
+
+### Known gaps
+
+- **A vault's settings choose which company gets your messages.** Gryphon keeps its provider setting in the vault, so a vault from somebody else comes with theirs, and maybe with their key. Look at the provider in Gryphon's settings before your first message there. We're working on a version that asks you.
+- **In YOLO, the assistant can run anything, git included.** If it runs git in a prepared vault, the programs named in that vault's git settings run too.
+- If you installed an assistant through Volta or a similar tool for Node.js versions, that tool still reads its own settings in the vault.
+- On Windows, with Codex installed through npm, Windows limits how long a message can be. Messages with very many quotation marks, such as long pasted JSON, reach that limit earlier than before, and Windows then refuses them ("The command line is too long.").
+- On Windows, with Codex installed through Volta or another installer Gryphon doesn't know, a vault whose folder name has a character like `&` and no space is refused. Rename the folder, or install Codex with npm.
+- On Windows, with Codex installed through one of the installers Yarn 1, Scoop or Volta, double quotation marks in your message arrive as single ones and percent signs as a look-alike (％). A vault whose path has a percent sign is refused there.
+- Commands that Codex runs no longer get settings that are only in your interactive shell files, such as `.zshrc`.
+- The gaps listed for 2.14.2 remain, except the one about Gemini CLI not being found.
+
 ## [2.14.2] — 2026-12-23
 
 **A security update. Please install it if you use Codex, Gemini CLI or Antigravity through Gryphon.** Chats that use an API key are not affected.

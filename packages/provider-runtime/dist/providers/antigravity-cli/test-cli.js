@@ -33,6 +33,39 @@
  *
  * Returns { ok, message } with a user-facing message either way.
  */
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.LIVENESS_TIMEOUT_MS = void 0;
 exports.testCli = testCli;
@@ -46,6 +79,7 @@ const setTimeoutFn = setTimeout;
 // timer name that resolves to a local binding, and window.clearTimeout
 // would throw in the headless paths these probes run in.
 const clearTimeoutFn = clearTimeout;
+const os = __importStar(require("os"));
 const child_process_1 = require("child_process");
 const utils_1 = require("../../utils");
 const subprocess_registry_1 = require("../../subprocess-registry");
@@ -65,7 +99,10 @@ function testCli(antigravityPath, { timeoutMs = _LIVENESS_TIMEOUT_MS } = {}) {
         const isWindowsShim = process.platform === "win32" &&
             /\.(cmd|bat)$/i.test(antigravityPath);
         const opts = {
-            env: { ...process.env, PATH: (0, utils_1.buildEnhancedPath)() },
+            env: (0, utils_1.cliEnv)(),
+            // The user's home. Never Obsidian's own folder: launched from a shell that can be a
+            // vault, whose settings could start programs. Nor one others can write to.
+            cwd: os.homedir(),
             // Close stdin — issue #19: `agy` otherwise blocks waiting on input
             // in headless mode.
             stdio: ["ignore", "pipe", "pipe"],

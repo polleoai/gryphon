@@ -264,7 +264,7 @@ function _shortPathOf(dir) {
         // escaping would render them as \" — which cmd reads literally. That is
         // the exact defect this whole shim exists to work around, so it must not
         // be reintroduced in the code that computes the shim's path.
-        const r = (0, child_process_1.spawnSync)("cmd", ["/c", `for %I in ("${dir}") do @echo %~sI`], { encoding: "utf8", timeout: 5000, windowsVerbatimArguments: true });
+        const r = (0, child_process_1.spawnSync)(path.win32.join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe"), ["/c", `for %I in ("${dir}") do @echo %~sI`], { encoding: "utf8", timeout: 5000, windowsVerbatimArguments: true });
         if (!r || r.status !== 0)
             return null;
         const line = String(r.stdout || "").trim().split(/\r?\n/)[0];

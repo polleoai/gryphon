@@ -21,13 +21,15 @@
  * checkpoint on thrown error. Do not clone the array internally.
  */
 import type OpenAI from "openai";
+import { type ModelStream } from "./responses-stream";
 type ChatMessageParam = OpenAI.Chat.Completions.ChatCompletionMessageParam;
-type OpenAIChatStream = ReturnType<OpenAI["chat"]["completions"]["stream"]>;
 type OpenAIStreamParams = Parameters<OpenAI["chat"]["completions"]["stream"]>[0];
 type OpenAIUsage = Partial<OpenAI.Completions.CompletionUsage>;
 type OpenAIToolLoopContext = {
     responseFormat?: OpenAIStreamParams["response_format"] | null;
     maxUsdBudget?: number | null;
+    /** Whether the user pressed Stop: nothing more is sent or run then. */
+    stopped?: () => boolean;
     computeIterationCost?: ((usage: OpenAIUsage) => number) | null;
     priorCumulativeCost?: number;
     _loopCost?: number;
@@ -38,7 +40,7 @@ interface OpenAIToolLoopCallbacks {
     onMessage?: (text: string, type: string) => void;
     onTool?: (name: string) => void;
     onError?: (text: string) => void;
-    onStream?: (stream: OpenAIChatStream) => void;
+    onStream?: (stream: ModelStream) => void;
 }
 declare const MAX_ITERATIONS = 25;
 declare function runOpenAIToolLoop({ client, model, systemPrompt, history, ctx, callbacks, }: {

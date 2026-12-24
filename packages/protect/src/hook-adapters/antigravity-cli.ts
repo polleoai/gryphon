@@ -232,7 +232,7 @@ function _shortPathOf(dir: string): string | null {
     // the exact defect this whole shim exists to work around, so it must not
     // be reintroduced in the code that computes the shim's path.
     const r = spawnSync(
-      "cmd",
+      path.win32.join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe"),
       ["/c", `for %I in ("${dir}") do @echo %~sI`],
       { encoding: "utf8", timeout: 5000, windowsVerbatimArguments: true },
     );

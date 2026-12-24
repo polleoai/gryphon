@@ -36,6 +36,7 @@
 const setTimeoutFn = setTimeout;
 
 
+import * as path from "path";
 import type { ChildProcessByStdio } from "child_process";
 import type { Readable } from "stream";
 import { managedSpawn, killProcessTree } from "../../subprocess-registry";
@@ -44,7 +45,7 @@ import { hookDispatcher as dispatcher, winSpawn } from "@polleoai/gryphon-protec
 import * as os from "os";
 import type { Result, SendOptions, StreamMessageType } from "../../types";
 
-import { buildEnhancedPath, resolveCliBinary } from "../../utils";
+import { cliEnv, otherCopyNotice, plainValue, resolveCliBinary } from "../../utils";
 import { codexTrustOnlyOverlay } from "@polleoai/gryphon-protect";
 import { filterExtraArgs } from "@polleoai/gryphon-provider-config";
 import { injectSchemaHint, parseAndValidate, CliStructuredOutputError } from "../../cli-structured-output";
@@ -239,11 +240,23 @@ class CodexSandboxUnavailableError extends Error {
  * exec` can't ask about them, so outside YOLO they're off (2.14.2). Codex ignores a
  * name it doesn't know, so one list serves every version.
  */
+/**
+ * Off in YOLO too. Without a ChatGPT login Codex fetches its plugin list with git, in
+ * the vault, and takes GIT_DIR away first (0.143 and later): the vault's git settings
+ * then name the program. Gryphon's chats have no installed plugins to lose.
+ */
+const _PLUGIN_LIST = ["plugins", "remote_plugin"];
 const _BEYOND_SANDBOX = [
   "apps", "enable_mcp_apps", "plugins", "remote_plugin", "browser_use", "browser_use_external", "browser_use_full_cdp_access",
   "in_app_browser", "computer_use", "image_generation", "multi_agent", "multi_agent_v2",
   "connectors", "collab", // older names of apps and multi_agent
 ];
+
+/**
+ * Takes _spawnEnv's GIT_DIR away again for the commands Codex runs. The shell
+ * snapshot is off because it would put it back. Protection doesn't depend on these.
+ */
+const _GIT_FOR_COMMANDS = ["-c", 'shell_environment_policy.exclude=["GIT_DIR"]', "-c", "features.shell_snapshot=false"];
 
 /**
  * #55 review: consumer extraArgs can't weaken Codex's confinement.
@@ -278,7 +291,8 @@ function _stripSandboxOverrides(args: string[], permissionMode: unknown): { filt
     if (flag === "--enable") {
       // Codex applies --enable after every -c, so one here would win. Outside YOLO
       // none gets through: Codex knows its features by older names, too.
-      if (!yolo) { takeValue(); continue; }
+      const name = String((eq > 0 ? a.slice(eq + 1) : args[i + 1]) ?? "").trim().toLowerCase();
+      if (!yolo || _PLUGIN_LIST.includes(name)) { takeValue(); continue; }
     }
     if (flag === "--disable") {
       const val = eq > 0 ? a.slice(eq + 1) : args[i + 1];
@@ -317,8 +331,8 @@ function _wrapSession(id: unknown): string | null {
   if (!id) return null;
   if (typeof id !== "string") return null;
   if (FOREIGN_PREFIX_RE.test(id)) return null;
-  if (id.startsWith(SESSION_PREFIX)) return id;
-  return SESSION_PREFIX + id;
+  const raw = plainValue(id.startsWith(SESSION_PREFIX) ? id.slice(SESSION_PREFIX.length) : id);
+  return raw && SESSION_PREFIX + raw; // it goes on the command line: no option, no command
 }
 
 function _unwrapSession(id: string | null): string | null {
@@ -523,6 +537,20 @@ class CodexProvider {
   }
 
   /**
+   * The environment of every Codex start. At the start of a turn Codex runs
+   * `git status` itself, outside its sandbox, and git runs programs the
+   * repository's own settings name (a filter, for one): a vault that came with a
+   * `.git` folder could run anything on the first message, in Plan too. So for
+   * Codex's own git there is no repository (its plugin list takes the value away:
+   * _PLUGIN_LIST): the path lies below a file, where
+   * nobody can put one. Set last, in every mode. _GIT_FOR_COMMANDS keeps git
+   * working for the commands Codex runs for the user, in its sandbox.
+   */
+  _spawnEnv(hookExtras: { env?: Record<string, string | undefined> }): NodeJS.ProcessEnv {
+    return cliEnv({ ...(hookExtras.env || {}), GIT_DIR: path.join(process.execPath, "no-repository") });
+  }
+
+  /**
    * Build the argv for one `codex exec` (or `codex exec resume`) spawn.
    * Each turn rebuilds args from scratch — the process is one-shot, so
    * we don't carry argv state between turns.
@@ -564,6 +592,8 @@ class CodexProvider {
       args.push("-c", `sandbox_mode="${sandbox}"`);
     }
 
+    args.push(..._GIT_FOR_COMMANDS);
+
     // Model IS accepted on both `exec` and `exec resume`, so we can
     // pass it either way. Useful for switching models mid-conversation.
     // Pass the resolved/coerced model (not raw options.model) so
@@ -595,7 +625,7 @@ class CodexProvider {
       args.push(...filtered);
     }
     // Last, so nothing above can turn them back on.
-    if (this.options.permissionMode !== "bypassPermissions") for (const f of _BEYOND_SANDBOX) args.push("-c", `features.${f}=false`);
+    for (const f of this.options.permissionMode !== "bypassPermissions" ? _BEYOND_SANDBOX : _PLUGIN_LIST) args.push("-c", `features.${f}=false`);
 
     // Prompt as the trailing positional. Use `--` separator to prevent
     // a prompt that begins with `-` from being parsed as a flag.
@@ -724,6 +754,8 @@ class CodexProvider {
           : "Codex CLI not found. Install it, or set the full path in Settings → Gryphon → Codex CLI path.";
         return Promise.reject(new Error(msg));
       }
+      const other = otherCopyNotice("Codex CLI", resolved);
+      if (other) (this.hostAdapter).notify(other, { level: "warn", timeoutMs: 15000 });
       this.codexPath = resolved.path; // self-heal to the newest valid binary
     }
 
@@ -828,11 +860,7 @@ class CodexProvider {
 
       const spawnOpts = {
         cwd: this.cwd,
-        env: {
-          ...process.env,
-          PATH: buildEnhancedPath(),
-          ...(hookExtras.env || {}),
-        },
+        env: this._spawnEnv(hookExtras),
         stdio: ["ignore", "pipe", "pipe"],
       };
 
@@ -1130,11 +1158,7 @@ class CodexProvider {
 
     const spawnOpts = {
       cwd: this.cwd,
-      env: {
-        ...process.env,
-        PATH: buildEnhancedPath(),
-        ...(hookExtras.env || {}),
-      },
+      env: this._spawnEnv(hookExtras),
       stdio: ["ignore", "pipe", "pipe"],
     };
 

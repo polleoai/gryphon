@@ -46,7 +46,7 @@ import { pricing } from "@polleoai/gryphon-provider-config";
 import { hookDispatcher as dispatcher, winSpawn } from "@polleoai/gryphon-protect";
 import type { Result, SendOptions, StreamMessageType } from "../../types";
 
-import { buildEnhancedPath, resolveCliBinary } from "../../utils";
+import { cliEnv, otherCopyNotice, plainValue, resolveCliBinary } from "../../utils";
 import { filterExtraArgs } from "@polleoai/gryphon-provider-config";
 import { injectSchemaHint, parseAndValidate, CliStructuredOutputError } from "../../cli-structured-output";
 import { checkCliBudget, nextCumulative, isKnownCost } from "../../budget-guard";
@@ -181,8 +181,8 @@ function _wrapSession(id: unknown): string | null {
   if (!id) return null;
   if (typeof id !== "string") return null;
   if (FOREIGN_PREFIX_RE.test(id)) return null;
-  if (id.startsWith(SESSION_PREFIX)) return id;
-  return SESSION_PREFIX + id;
+  const raw = plainValue(id.startsWith(SESSION_PREFIX) ? id.slice(SESSION_PREFIX.length) : id);
+  return raw && SESSION_PREFIX + raw; // it goes on the command line: no option, no command
 }
 
 function _unwrapSession(id: string | null): string | null {
@@ -493,7 +493,7 @@ class GeminiCliProvider {
   }
 
   _buildEnv() {
-    const env: NodeJS.ProcessEnv = { ...process.env, PATH: buildEnhancedPath() };
+    const env: NodeJS.ProcessEnv = cliEnv();
     // Source the API key from settings preferentially, then fall back
     // to GOOGLE_API_KEY in process.env (same chain the factory uses to
     // gate availability — keeping them symmetric so a user with only
@@ -629,6 +629,8 @@ class GeminiCliProvider {
           : "Gemini CLI not found. Install it, or set the full path in Settings → Gryphon → Gemini CLI path.";
         return Promise.reject(new Error(msg));
       }
+      const other = otherCopyNotice("Gemini CLI", resolved);
+      if (other) (this.hostAdapter).notify(other, { level: "warn", timeoutMs: 15000 });
       this.geminiPath = resolved.path; // self-heal to the newest valid binary
     }
 
@@ -690,7 +692,7 @@ class GeminiCliProvider {
       const hookExtras = dispatcher.prepareSpawn({
         kind: "gemini-cli",
         plugin: this.options.plugin,
-        options: this.options,
+        options: { ...this.options, projectDir: this.cwd },
       }) as HookExtras;
       if (!hookExtras.ok && hookExtras.degradationReason) {
         console.warn(`[gryphon/gemini-cli] hooks degraded: ${hookExtras.degradationReason}`);
@@ -1158,7 +1160,7 @@ class GeminiCliProvider {
     const hookExtras = dispatcher.prepareSpawn({
       kind: "gemini-cli",
       plugin: this.options.plugin,
-      options: this.options,
+      options: { ...this.options, projectDir: this.cwd },
     }) as HookExtras;
     if (!hookExtras.ok && hookExtras.degradationReason) {
       console.warn(`[gryphon/gemini-cli] hooks degraded on stale-session retry: ${hookExtras.degradationReason}`);

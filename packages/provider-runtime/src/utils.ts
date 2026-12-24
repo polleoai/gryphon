@@ -25,9 +25,24 @@ let _codexBinaryCache: string | null | undefined;
 let _geminiBinaryCache: string | null | undefined;
 let _antigravityBinaryCache: string | null | undefined;
 let _flatpakCache: { isFlatpak: boolean; appId: string | null } | undefined;
-// Absolute-path → parsed [major,minor,patch] (or null = probe failed). Keyed
-// by path so repeated resolution across providers pays one --version spawn.
+// The file (real path, date and size) → parsed [major,minor,patch]. One --version start
+// per program; an update in place, or a link that leads elsewhere, asks again.
 let _versionCache: Record<string, number[] | null> = {};
+// Programs that didn't answer `--version` in time, by real path, and when. They aren't
+// asked again for a few seconds: one send looks several times, and each look blocks.
+let _unanswered: Record<string, { path: string; at: number }> = {};
+// The file behind each remembered path, as it was then.
+let _keptAs: Record<string, string> = {};
+// Copies that were found but are below the minimum version.
+const _outdated = new Set<string>();
+// When a version was found too low. It is asked again after a few seconds: `claude update`
+// may change the program behind a file that stays the same (a wrapper, npm's claude.cmd).
+let _tooLowAt: Record<string, number> = {};
+function _noteTooLow(p: string): void { _outdated.add(p); _tooLowAt[_versionKey(p)] ??= Date.now(); }
+const _QUIET_MS = 4000;
+// Nor is a login shell that hung, for whichever name comes next.
+let _shellHungAt = 0;
+const _SHELL_QUIET_MS = 5000;
 // binName → login-shell `command -v` result (path or null). The login-shell
 // fallback spawns `$SHELL -lc ...`, so cache it per name: now that find*Binary
 // no longer caches a null detection (so a cold-start miss self-heals), the
@@ -43,15 +58,26 @@ function clearBinaryDiscoveryCache() {
   _antigravityBinaryCache = undefined;
   _flatpakCache = undefined;
   _versionCache = {};
+  _forgetSilence();
+  _outdated.clear();
+  _tooLowAt = {};
+  _keptAs = {};
   _loginShellCache = {};
 }
 
-// Minimum CLI versions Gryphon's spawn protocol supports. Permissive
-// ("0.0.0" = accept any parseable version): newest-on-disk ranking already
-// fixes the stale-binary case, so the floor rejects nothing today. Raise a
-// floor only when a provider starts depending on a newer CLI capability —
-// in the same change that introduces the dependency.
-const MIN_CLAUDE_VERSION = "0.0.0";
+/** Ask silent programs and a silent login shell again. */
+function _forgetSilence() {
+  _unanswered = {};
+  _shellHungAt = 0;
+}
+
+// Minimum CLI versions. "0.0.0" accepts any and asks for none.
+//
+// Claude Code, 2.1.326: the oldest version we tested (2026-12-24: 2.1.326, 2.1.353 and 2.1.358 started
+// nothing from a prepared vault in 13 git traps, see tests/cli-lookup.test.ts). Older ones can run a program
+// named in a folder's git settings when a chat starts there ("GitSpawn", Manifold Security; 2.1.265's
+// changelog names one more case), and we don't know which one was the last to do so.
+const MIN_CLAUDE_VERSION = "2.1.326";
 const MIN_CODEX_VERSION = "0.0.0";
 const MIN_GEMINI_VERSION = "0.0.0";
 const MIN_ANTIGRAVITY_VERSION = "0.0.0";
@@ -85,51 +111,15 @@ function compareVersions(a: number[], b: number[]): number {
 // Run `<binPath> --version` and return its raw stdout. Windows .cmd/.bat
 // shims need a shell. Factored out so probeVersion can be unit-tested with
 // an injected runner (no real spawns).
-// 1500ms bounds worst-case preflight latency (probes run serially) while
-// still tolerating a slow cold-start. A `--version` that takes longer than
-// this is itself a strong "discard this candidate" signal — real CLIs answer
-// in well under 200ms.
+//
+// How long that may take. It is a blocking call on Obsidian's window, so the limit is a
+// freeze the user feels, not a judgement about the program: one that takes longer counts
+// as "didn't answer" (_unanswered), never as "not installed". Only several copies of one
+// CLI, and Claude Code's, are asked at all. Large single files get more: a 179 MB `agy`
+// took 3071 ms right after boot, 263 ms warm.
 const _VERSION_PROBE_TIMEOUT_MS = 1500;
-/**
- * Budget for large single-file CLI binaries — see _versionProbeTimeoutFor.
- *
- * 5000ms, NOT something roomier, and the ceiling is deliberate. This probe is
- * `execFileSync` and `findAntigravityBinary` is called from the settings view
- * (settings-view.ts), i.e. on Obsidian's RENDERER thread — the budget is a
- * worst-case UI freeze, not just a latency bound. Failed probes are also
- * deliberately not cached (see probeVersion), so a genuinely hung binary
- * re-freezes on every subsequent call rather than once.
- *
- * 5000ms clears the measured 3071ms cold start with ~1.6x headroom while
- * keeping the worst case survivable. Raising it trades a rare false
- * "not detected" for a frequent multi-second hang, which is the worse bug.
- */
 const _VERSION_PROBE_TIMEOUT_LARGE_MS = 5000;
-/** `agy` is ~179MB; `claude`/`codex` shims are kilobytes. 50MB separates them cleanly. */
 const _LARGE_BINARY_BYTES = 50 * 1024 * 1024;
-
-/**
- * How long `<bin> --version` may take before we give up on it.
- *
- * This is not a cosmetic budget: probeVersion DISCARDS any candidate whose
- * version it cannot read, so a probe that times out is indistinguishable from
- * "not installed" and the CLI shows as undetected while sitting on disk.
- *
- * A flat 1500ms suited `claude` and `codex`, which ship small JS shims. It
- * does not suit `agy`: a ~179MB Go binary whose cold-cache start was measured
- * at **3071ms** on the Debian VM right after boot (379/436ms once warm), and
- * 263ms on a fast Mac with a warm cache — which is why host testing never saw
- * it. The failure lands on exactly the users least able to diagnose it: slow
- * disks, network volumes, first launch after a reboot.
- *
- * Scaling by file size rather than by CLI name means the next large binary is
- * covered without anyone remembering to add it to a list.
- *
- * Caveat: on Windows a candidate may be a small `.cmd` shim that launches a
- * large `.exe`, in which case the shim's size understates the real cost. That
- * is not the case for `agy` (the installer registers `agy.exe` directly), but
- * a future shim-based CLI would need naming rather than sizing.
- */
 function _versionProbeTimeoutFor(binPath: string): number {
   try {
     if (fs.statSync(binPath).size >= _LARGE_BINARY_BYTES) {
@@ -151,11 +141,46 @@ function _runVersion(binPath: string): string {
   const file = isWinShim ? `"${binPath}"` : binPath;
   return execFileSync(file, ["--version"], {
     timeout: _versionProbeTimeoutFor(binPath),
+    killSignal: "SIGKILL", // a program may ignore a polite stop, and this call blocks the window until it ends
     stdio: ["ignore", "pipe", "pipe"],
     encoding: "utf8",
-    env: { ...process.env, PATH: buildEnhancedPath() },
+    env: cliEnv(),
     shell: isWinShim,
   });
+}
+
+function _isSilent(p: string): boolean {
+  let real = p;
+  try { real = fs.realpathSync(p); } catch { return false; } // gone isn't silent
+  return Object.prototype.hasOwnProperty.call(_unanswered, real);
+}
+
+function _isOutdated(p: string, min: string): boolean {
+  const v = knownVersion(p);
+  return !!v && compareVersions(v, parseVersion(min) || [0, 0, 0]) < 0;
+}
+
+/**
+ * Installed programs of this name that aren't used, and why: one didn't answer in time,
+ * one is below the minimum version. None inside the vault.
+ */
+function unusableBinaries(binName: string, vaultRoot?: string | null): Array<{ path: string; why: "no-answer" | "too-old" }> {
+  const kind = Object.keys(_LABEL_BY_KIND).find((k) => _LABEL_BY_KIND[k] === binName) || "";
+  const mine = (p: string) => path.basename(p).replace(/\.\w+$/, "") === binName && !(vaultRoot && _insideVault(p, vaultRoot));
+  return [
+    ...Object.values(_unanswered).map((u) => u.path).filter((p) => mine(p) && _isSilent(p)).map((p) => ({ path: p, why: "no-answer" as const })),
+    ...[..._outdated].filter((p) => mine(p) && _isOutdated(p, _MIN_BY_KIND[kind] || "0.0.0")).map((p) => ({ path: p, why: "too-old" as const })),
+  ];
+}
+
+/** A version somebody asked for earlier; never runs anything. */
+function knownVersion(binPath: string): number[] | null {
+  const k = _versionKey(binPath);
+  return Object.prototype.hasOwnProperty.call(_versionCache, k) ? _versionCache[k] : null;
+}
+
+function _versionKey(binPath: string): string {
+  try { const real = fs.realpathSync(binPath), st = fs.statSync(real); return `${real}\u0000${st.mtimeMs}\u0000${st.size}`; } catch { return binPath; }
 }
 
 // Per-CLI signature a `--version` line must carry to count as that CLI.
@@ -185,14 +210,21 @@ function probeVersion(
   // without this every CLI ran `--version` twice (~1 s extra freeze).
   let realKey = binPath;
   try { realKey = fs.realpathSync(binPath); } catch { /* keep binPath */ }
-  for (const k of [binPath, realKey]) {
-    if (Object.prototype.hasOwnProperty.call(_versionCache, k)) return _versionCache[k];
-  }
+  const known = knownVersion(binPath);
+  const key = _versionKey(binPath), low = _tooLowAt[key];
+  if (known && !(low !== undefined && Date.now() - low >= _QUIET_MS)) return known;
   let parsed: number[] | null = null;
+  const quiet = _unanswered[realKey];
+  if (quiet && Date.now() - quiet.at < _QUIET_MS) return null;
+  delete _unanswered[realKey];
   try {
     const out = run(binPath);
-    parsed = (!signature || signature.test(out)) ? parseVersion(out) : null;
+    // It says what it is but not which version: older than any we ask for.
+    // Other lines may hold other numbers.
+    const line = signature ? out.split(/\r?\n/).find((l) => signature.test(l)) : out;
+    parsed = line === undefined ? null : parseVersion(line) || (signature ? [0, 0, 0] : null);
   } catch (e) {
+    if ((e as { code?: string } | null)?.code === "ETIMEDOUT") _unanswered[realKey] = { path: binPath, at: Date.now() };
     if (signature) return null;
     // execFileSync throws on nonzero exit / timeout but attaches the captured
     // streams; some CLIs print `--version` to stderr.
@@ -208,7 +240,7 @@ function probeVersion(
   // garbage — and must NOT be cached, or one cold first probe poisons
   // detection for the whole session (the gemini "not found" bug). Leaving it
   // uncached lets the next probe re-run and self-heal once warm.
-  if (parsed) { _versionCache[binPath] = parsed; _versionCache[realKey] = parsed; }
+  if (parsed) { _versionCache[key] = parsed; delete _tooLowAt[key]; }
   return parsed;
 }
 
@@ -224,10 +256,39 @@ function _pickNewestValid(
   for (const p of present) {
     const v = probeVersion(p, _runVersion, signature);
     if (!v) continue;                            // unparseable / dead → discard
-    if (compareVersions(v, floor) < 0) continue; // below floor → reject
+    if (compareVersions(v, floor) < 0) { _noteTooLow(p); continue; } // below floor → reject
     if (!best || compareVersions(v, best.version) > 0) best = { path: p, version: v };
   }
   return best;
+}
+
+/**
+ * Which of the copies on this computer to use. How fast a program starts must not
+ * decide whether it is installed (a virus scanner made Gemini's first start take
+ * 1.9 s, over the limit), so a single copy isn't asked anything. The version only
+ * ranks several copies: the newest that answers. If none does, one that was only slow
+ * goes before one that failed, and `sure` is false: a guess isn't remembered.
+ * Claude Code is always asked, because the desktop app shares its name (issue #24).
+ */
+function _pickInstalled(present: string[], minVersion: string, signature?: RegExp): { path: string; sure: boolean } | null {
+  const mustAnswer = !!signature || compareVersions(parseVersion(minVersion) || [0, 0, 0], [0, 0, 0]) > 0;
+  if (!mustAnswer && present.length <= 1) return present.length ? { path: present[0], sure: true } : null;
+  const best = _pickNewestValid(present, minVersion, signature);
+  if (best) return { path: best.path, sure: true };
+  if (mustAnswer || !present.length) return null;
+  return { path: present.find(_isSilent) || present[0], sure: false };
+}
+
+/** One finder's memory: only a copy that is sure, and never one inside this vault. */
+function _remembered(kept: string | null | undefined, vaultRoot: string | null | undefined, look: () => { path: string; sure: boolean } | null, keep: (p: string) => void): string | null {
+  // Only while it is the file it was: removed, replaced or updated, it is looked at again.
+  const same = !!kept && _keptAs[kept] === _versionKey(kept);
+  if (kept && same && !(vaultRoot && _insideVault(kept, vaultRoot))) return kept;
+  const found = look();
+  // A miss isn't remembered (it may be installed a minute later); nor is a copy that
+  // was only chosen because this vault's own was left out.
+  if (found && found.sure && !same) { keep(found.path); _keptAs[found.path] = _versionKey(found.path); }
+  return found ? found.path : null;
 }
 
 /**
@@ -246,12 +307,8 @@ function _pickNewestValid(
  * Cached after the first call. Use `clearBinaryDiscoveryCache()` to
  * force a fresh probe (e.g. from a "re-detect" settings button).
  */
-function _findClaudeBinaryCached() {
-  // Only a successful (truthy) detection is cached; a null is a transient miss
-  // (cold-start probe timeout) that must re-run next call so it self-heals.
-  if (_claudeBinaryCache) return _claudeBinaryCache;
-  _claudeBinaryCache = _findClaudeBinaryUncached();
-  return _claudeBinaryCache;
+function _findClaudeBinaryCached(vaultRoot?: string | null) {
+  return _remembered(_claudeBinaryCache, vaultRoot, () => _findClaudeBinaryUncached(vaultRoot), (p) => { _claudeBinaryCache = p; });
 }
 
 // Collect ALL existing executable candidates for a CLI: the explicit
@@ -263,19 +320,31 @@ function _collectPresentBinaries(
   candidates: (string | undefined)[],
   binName: string,
   isWindows: boolean,
+  vaultRoot?: string | null,
 ): string[] {
   const present: string[] = [];
   const seen = new Set<string>();
   const add = (c: string | null | undefined) => {
     if (!c || seen.has(c)) return;
     if (_isAppBundleMainExecutable(c)) return;
-    try { fs.accessSync(c, fs.constants.X_OK); seen.add(c); present.push(c); } catch { /* best-effort probe */ }
+    try {
+      fs.accessSync(c, fs.constants.X_OK);
+      seen.add(c);
+      const real = fs.realpathSync(c);
+      if (real !== c && seen.has(real)) return; // another name for one we have
+      // Left out here, before anything asks for a version: that already runs it.
+      if (vaultRoot && _insideVault(c, vaultRoot)) return;
+      seen.add(real);
+      present.push(c);
+    } catch { /* best-effort probe */ }
   };
   for (const c of candidates) add(c);
-  const exts = isWindows ? [".cmd", ".exe", ".bat", ""] : [""];
+  // On Windows npm puts `gemini.cmd` and a shell script `gemini` side by side: one install, one copy.
+  const exts = isWindows ? [".cmd", ".exe", ".bat"] : [""];
   for (const dir of (process.env.PATH || "").split(path.delimiter)) {
     if (!dir) continue;
-    for (const ext of exts) add(path.join(dir, binName + ext));
+    const c = exts.map((ext) => path.join(dir, binName + ext)).find((p) => fs.existsSync(p));
+    if (c) add(c);
   }
   // Login-shell fallback catches nvm / asdf / rbenv / custom prefixes the
   // Obsidian process PATH misses. Skip in Flatpak (sandbox shell can't see
@@ -312,7 +381,7 @@ function _isClaudeCodeBundle(bundle: string): boolean {
   } catch { return false; }
 }
 
-function _findClaudeBinaryUncached() {
+function _findClaudeBinaryUncached(vaultRoot?: string | null) {
   const home = os.homedir();
   const isWindows = process.platform === "win32";
   const candidates = [
@@ -346,9 +415,7 @@ function _findClaudeBinaryUncached() {
   // NEWEST that satisfies the floor — not the first merely-executable one.
   // A stale binary that exists (or sorts earlier) no longer shadows a current
   // install elsewhere on the system (R2/R3).
-  const present = _collectPresentBinaries(candidates, "claude", isWindows);
-  const best = _pickNewestValid(present, MIN_CLAUDE_VERSION, _versionSignatureFor("claude"));
-  return best ? best.path : null;
+  return _pickInstalled(_collectPresentBinaries(candidates, "claude", isWindows, vaultRoot), MIN_CLAUDE_VERSION, _versionSignatureFor("claude"));
 }
 
 /**
@@ -358,13 +425,38 @@ function _findClaudeBinaryUncached() {
  * silently fails. We probe common Node install locations, fall back to
  * PATH, and finally try the user's login shell.
  */
-function _findNodeBinaryCached() {
-  if (_nodeBinaryCache !== undefined) return _nodeBinaryCache;
-  _nodeBinaryCache = _findNodeBinaryUncached();
-  return _nodeBinaryCache;
+function _findNodeBinaryCached(vaultRoot?: string | null) {
+  // Never one inside the vault: this program runs Gryphon's own checks.
+  return _remembered(_nodeBinaryCache, vaultRoot, () => { const p = _findNodeBinaryUncached(vaultRoot); return p ? { path: p, sure: true } : null; }, (p) => { _nodeBinaryCache = p; });
 }
 
-function _findNodeBinaryUncached() {
+/**
+ * Volta, asdf, mise and others put a stand-in where `node` would be. It reads files of
+ * the folder it is started in, the vault when a check runs, and they can choose the
+ * program. So it is asked once for the real one, in the user's home: not the vault, and
+ * no folder that others can write to.
+ */
+function _isVersionManagersNode(p: string): boolean {
+  const by = (x: string) => /[\\/]\.?(volta|asdf|mise|nodenv|shims)[\\/]/i.test(x);
+  try { const real = fs.realpathSync(p); return by(p) || by(real) || !/^node(js)?(\.exe)?$/i.test(path.basename(real)); } catch { return by(p); }
+}
+function _nodeBehind(p: string): string {
+  const out = execFileSync(p, ["-p", "process.execPath"], { cwd: os.homedir(), env: { ...process.env, PATH: buildEnhancedPath() }, encoding: "utf8", timeout: 3000, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  if (!path.isAbsolute(out)) throw new Error("no answer");
+  return out;
+}
+
+function _findNodeBinaryUncached(vaultRoot?: string | null) {
+  // Throws when `given` can't be used: the caller goes on to the next.
+  const usable = (given: string) => {
+    fs.accessSync(given, fs.constants.X_OK);
+    if (vaultRoot && _insideVault(given, vaultRoot)) throw new Error("inside the vault"); // before it is asked anything
+    const p = _isVersionManagersNode(given) ? _nodeBehind(given) : given;
+    if (p === given) return p;
+    fs.accessSync(p, fs.constants.X_OK);
+    if (vaultRoot && _insideVault(p, vaultRoot)) throw new Error("it leads into the vault");
+    return p;
+  };
   const home = os.homedir();
   const isWindows = process.platform === "win32";
   const candidates = [
@@ -386,7 +478,7 @@ function _findNodeBinaryUncached() {
     try {
       const stat = fs.statSync(c);
       if (stat.isFile()) {
-        try { fs.accessSync(c, fs.constants.X_OK); return c; } catch { /* best-effort probe */ }
+        try { return usable(c); } catch { /* best-effort probe */ }
       } else if (stat.isDirectory()) {
         // nvm-style version manager: pick highest version dir that has
         // bin/node (POSIX) or node.exe (Windows).
@@ -396,7 +488,7 @@ function _findNodeBinaryUncached() {
           const cand = isWindows
             ? path.join(sub, "node.exe")
             : path.join(sub, "bin", "node");
-          try { fs.accessSync(cand, fs.constants.X_OK); return cand; } catch { /* best-effort probe */ }
+          try { return usable(cand); } catch { /* best-effort probe */ }
         }
       }
     } catch { /* best-effort probe */ }
@@ -406,11 +498,12 @@ function _findNodeBinaryUncached() {
     if (!dir) continue;
     for (const ext of exts) {
       const c = path.join(dir, "node" + ext);
-      try { fs.accessSync(c, fs.constants.X_OK); return c; } catch { /* best-effort probe */ }
+      try { return usable(c); } catch { /* best-effort probe */ }
     }
   }
   if (isWindows || detectFlatpakSandbox().isFlatpak) return null;
-  return _findViaLoginShell("node");
+  const viaShell = _findViaLoginShell("node");
+  try { return viaShell && usable(viaShell); } catch { return null; }
 }
 
 /**
@@ -430,6 +523,7 @@ function _findNodeBinaryUncached() {
 function _defaultLoginShellRunner(shell: string, args: string[]): string {
   return execFileSync(shell, args, {
     timeout: 2000,
+    killSignal: "SIGKILL",
     stdio: ["ignore", "pipe", "ignore"],
     encoding: "utf8",
   });
@@ -442,6 +536,7 @@ function _findViaLoginShell(
   if (Object.prototype.hasOwnProperty.call(_loginShellCache, binName)) {
     return _loginShellCache[binName];
   }
+  if (Date.now() - _shellHungAt < _SHELL_QUIET_MS) return null;
   const { path, definitive } = _findViaLoginShellUncached(binName, runner);
   // Cache ONLY a DEFINITIVE result. A transient failure (the login-shell spawn
   // timed out or errored on a cold start) is NOT cached, so the next call
@@ -470,6 +565,7 @@ function _findViaLoginShellUncached(
     // the binary absent → DEFINITIVE (cacheable). A timeout / kill / spawn
     // error has no numeric exit status → TRANSIENT (cold start) → do NOT cache.
     const err = e as { status?: unknown; killed?: boolean; code?: string } | null;
+    if (err && err.code === "ETIMEDOUT") _shellHungAt = Date.now();
     const cleanExit = err && typeof err.status === "number" && !err.killed && err.code !== "ETIMEDOUT";
     return { path: null, definitive: !!cleanExit };
   }
@@ -495,13 +591,11 @@ function _findViaLoginShellUncached(
  *
  * Returns absolute path or null. Cached.
  */
-function _findCodexBinaryCached() {
-  if (_codexBinaryCache) return _codexBinaryCache;
-  _codexBinaryCache = _findCodexBinaryUncached();
-  return _codexBinaryCache;
+function _findCodexBinaryCached(vaultRoot?: string | null) {
+  return _remembered(_codexBinaryCache, vaultRoot, () => _findCodexBinaryUncached(vaultRoot), (p) => { _codexBinaryCache = p; });
 }
 
-function _findCodexBinaryUncached() {
+function _findCodexBinaryUncached(vaultRoot?: string | null) {
   const home = os.homedir();
   const isWindows = process.platform === "win32";
   const candidates = [
@@ -529,22 +623,18 @@ function _findCodexBinaryUncached() {
   ];
   // Version-aware: newest valid install wins (R2/R3) — identical algorithm
   // to findClaudeBinary; codex has the same stale-binary exposure.
-  const present = _collectPresentBinaries(candidates, "codex", isWindows);
-  const best = _pickNewestValid(present, MIN_CODEX_VERSION);
-  return best ? best.path : null;
+  return _pickInstalled(_collectPresentBinaries(candidates, "codex", isWindows, vaultRoot), MIN_CODEX_VERSION);
 }
 
 /**
  * Locate the Google Gemini CLI. Search pattern matches findClaudeBinary.
  * Returns absolute path or null. Cached.
  */
-function _findGeminiBinaryCached() {
-  if (_geminiBinaryCache) return _geminiBinaryCache;
-  _geminiBinaryCache = _findGeminiBinaryUncached();
-  return _geminiBinaryCache;
+function _findGeminiBinaryCached(vaultRoot?: string | null) {
+  return _remembered(_geminiBinaryCache, vaultRoot, () => _findGeminiBinaryUncached(vaultRoot), (p) => { _geminiBinaryCache = p; });
 }
 
-function _findGeminiBinaryUncached() {
+function _findGeminiBinaryUncached(vaultRoot?: string | null) {
   const home = os.homedir();
   const isWindows = process.platform === "win32";
   const candidates = [
@@ -564,9 +654,7 @@ function _findGeminiBinaryUncached() {
   ];
   // Version-aware: newest valid install wins (R2/R3) — identical algorithm
   // to findClaudeBinary; gemini has the same stale-binary exposure.
-  const present = _collectPresentBinaries(candidates, "gemini", isWindows);
-  const best = _pickNewestValid(present, MIN_GEMINI_VERSION);
-  return best ? best.path : null;
+  return _pickInstalled(_collectPresentBinaries(candidates, "gemini", isWindows, vaultRoot), MIN_GEMINI_VERSION);
 }
 
 /**
@@ -586,17 +674,11 @@ function _findGeminiBinaryUncached() {
  *
  * Returns absolute path or null. Cached.
  */
-function _findAntigravityBinaryCached() {
-  // `!== undefined`, not truthiness: null is a CACHED MISS. A truthy check
-  // re-runs the whole filesystem + login-shell PATH scan on every readiness
-  // poll and factory call whenever `agy` isn't installed — which is the
-  // common case for most users.
-  if (_antigravityBinaryCache !== undefined) return _antigravityBinaryCache;
-  _antigravityBinaryCache = _findAntigravityBinaryUncached();
-  return _antigravityBinaryCache;
+function _findAntigravityBinaryCached(vaultRoot?: string | null) {
+  return _remembered(_antigravityBinaryCache, vaultRoot, () => _findAntigravityBinaryUncached(vaultRoot), (p) => { _antigravityBinaryCache = p; });
 }
 
-function _findAntigravityBinaryUncached() {
+function _findAntigravityBinaryUncached(vaultRoot?: string | null) {
   const home = os.homedir();
   const isWindows = process.platform === "win32";
   const candidates = [
@@ -616,19 +698,35 @@ function _findAntigravityBinaryUncached() {
   ];
   // Version-aware: newest valid install wins (R2/R3) — identical algorithm
   // to findClaudeBinary; antigravity has the same stale-binary exposure.
-  const present = _collectPresentBinaries(candidates, "agy", isWindows);
-  const best = _pickNewestValid(present, MIN_ANTIGRAVITY_VERSION);
-  return best ? best.path : null;
+  return _pickInstalled(_collectPresentBinaries(candidates, "agy", isWindows, vaultRoot), MIN_ANTIGRAVITY_VERSION);
 }
 
 function buildEnhancedPath() {
   const home = os.homedir();
-  return [
+  const own = process.platform === "win32" ? [] : [ // on Windows these would mean the current drive
     path.join(home, ".local", "bin"), "/opt/homebrew/bin",
     "/usr/local/bin", path.join(home, ".npm-global", "bin"),
     "/usr/bin", "/bin", "/usr/sbin", "/sbin",
-    process.env.PATH || "",
-  ].join(path.delimiter);
+  ];
+  // Assistants start in the vault: an empty or relative entry would look for programs there.
+  return [...own, ...(process.env.PATH || "").split(path.delimiter)].filter((d) => path.isAbsolute(d)).join(path.delimiter);
+}
+
+/**
+ * A model, an effort or a chat id as it goes on an assistant's command line. They come
+ * from the vault's settings file: only a plain value passes, never an option.
+ */
+function plainValue(v: unknown): string | null {
+  return typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]*$/.test(v) ? v : null;
+}
+
+/**
+ * The environment of every assistant start. The second value tells Windows not to
+ * look for programs in the current folder first, which is the vault: npm's own
+ * start files call plain `node`.
+ */
+function cliEnv(extra: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
+  return { ...process.env, PATH: buildEnhancedPath(), NoDefaultCurrentDirectoryInExePath: "1", ...extra };
 }
 
 /**
@@ -685,8 +783,10 @@ function displayPath(p: unknown): unknown {
 }
 
 type ResolveResult =
-  | { ok: true; path: string; version: number[] }
-  | { ok: false; error: "not-found" | "too-old"; detail: string };
+  // version: null when nobody asked. instead_of: the user's own path, when that one couldn't be used.
+  | { ok: true; path: string; version: number[] | null; instead_of?: string; instead_why?: string }
+  // no-answer: `detail` is a program that may be Claude Code but didn't show it in time.
+  | { ok: false; error: "not-found" | "too-old" | "no-answer"; detail: string };
 
 const _MIN_BY_KIND: Record<string, string> = {
   "claude-code": MIN_CLAUDE_VERSION,
@@ -715,17 +815,17 @@ const binaryFinders = {
   findNodeBinary: _findNodeBinaryCached,
 };
 
-function findClaudeBinary(): string | null { return binaryFinders.findClaudeBinary(); }
-function findCodexBinary(): string | null { return binaryFinders.findCodexBinary(); }
-function findGeminiBinary(): string | null { return binaryFinders.findGeminiBinary(); }
-function findAntigravityBinary(): string | null { return binaryFinders.findAntigravityBinary(); }
-function findNodeBinary(): string | null { return binaryFinders.findNodeBinary(); }
+function findClaudeBinary(vaultRoot?: string | null): string | null { return binaryFinders.findClaudeBinary(vaultRoot); }
+function findCodexBinary(vaultRoot?: string | null): string | null { return binaryFinders.findCodexBinary(vaultRoot); }
+function findGeminiBinary(vaultRoot?: string | null): string | null { return binaryFinders.findGeminiBinary(vaultRoot); }
+function findAntigravityBinary(vaultRoot?: string | null): string | null { return binaryFinders.findAntigravityBinary(vaultRoot); }
+function findNodeBinary(vaultRoot?: string | null): string | null { return binaryFinders.findNodeBinary(vaultRoot); }
 
-function _detectFor(kind: string): string | null {
-  if (kind === "claude-code") return binaryFinders.findClaudeBinary();
-  if (kind === "codex-cli") return binaryFinders.findCodexBinary();
-  if (kind === "gemini-cli") return binaryFinders.findGeminiBinary();
-  if (kind === "antigravity-cli") return binaryFinders.findAntigravityBinary();
+function _detectFor(kind: string, vaultRoot?: string | null): string | null {
+  if (kind === "claude-code") return binaryFinders.findClaudeBinary(vaultRoot);
+  if (kind === "codex-cli") return binaryFinders.findCodexBinary(vaultRoot);
+  if (kind === "gemini-cli") return binaryFinders.findGeminiBinary(vaultRoot);
+  if (kind === "antigravity-cli") return binaryFinders.findAntigravityBinary(vaultRoot);
   return null;
 }
 
@@ -782,6 +882,26 @@ function _insideVault(p: string, vaultRoot: string): boolean {
   return false;
 }
 
+function _sameFile(a: string, b: string): boolean {
+  if (a === b) return true;
+  try { return fs.realpathSync(a) === fs.realpathSync(b); } catch { return false; }
+}
+
+/** What to tell the user when another copy runs than the one that was set. */
+function otherCopyNotice(label: string, resolved: { path: string; instead_of?: string; instead_why?: string }): string | null {
+  const own = resolved.instead_of;
+  return own ? `The ${label} at ${own} ${resolved.instead_why || "can't be used"}. Gryphon is using ${resolved.path} instead.` : null;
+}
+
+function _whyNot(own: string, min: string): string {
+  return !fs.existsSync(own) ? "doesn't exist any more" : _isSilent(own) ? "didn't answer in time" : _isOutdated(own, min) ? "is too old" : "isn't the right program";
+}
+
+/** What the chat says when only a Claude Code below the minimum version is there. */
+function claudeTooOldText(detail: string): string {
+  return `Found ${detail}. Older versions may run programs from a folder you open, so Gryphon doesn't start them. Run \`claude update\`, then send your message again.`;
+}
+
 function resolveCliBinary(
   kind: string,
   configuredPath?: string,
@@ -803,46 +923,48 @@ function resolveCliBinary(
     console.warn(`[gryphon] refused a configured ${label} binary inside the vault: ${configuredPath}`);
     configuredPath = undefined;
   }
-  if (typeof configuredPath === "string" && configuredPath) {
+  const mustAnswer = !!signature || compareVersions(floor, [0, 0, 0]) > 0;
+  const own = typeof configuredPath === "string" && configuredPath ? configuredPath : null;
+  let belowFloor: number[] | null = null, silent: string | null = null;
+  const usable = (p: string): number[] | null => {
+    const v = probe(p);
+    if (!v) { if (_isSilent(p)) silent = silent || p; }
+    else if (compareVersions(v, floor) < 0) { belowFloor = belowFloor || v; _noteTooLow(p); }
+    else return v;
+    return null;
+  };
+  if (own) {
     let executable = false;
-    try { fs.accessSync(configuredPath, fs.constants.X_OK); executable = true; } catch { /* best-effort probe */ }
+    // The desktop app shares Claude Code's name; starting it opens a window (#24).
+    try { fs.accessSync(own, fs.constants.X_OK); executable = !_isAppBundleMainExecutable(own); } catch { /* missing: detection takes over (R4) */ }
     if (executable) {
-      const v = probe(configuredPath);
-      if (v && compareVersions(v, floor) >= 0) {
-        return { ok: true, path: configuredPath, version: v };
-      }
-      // configured exists but is too old / unparseable → fall through to
-      // detection (R4 self-heal); the too-old detail is reported below only
-      // if detection also turns up nothing.
+      // The user's choice: used as it is. A slow start is no reason to take another copy.
+      if (!mustAnswer) return { ok: true, path: own, version: knownVersion(own) };
+      const v = usable(own);
+      if (v) return { ok: true, path: own, version: v };
     }
   }
 
-  // find*Binary ranks by the DEFAULT (permissive) floor, so re-validate the
-  // detected binary against the (possibly overridden) floor here.
-  let detected = _detectFor(kind);
+  const detected = _detectFor(kind, opts.vaultRoot);
   if (detected && opts.vaultRoot && _insideVault(detected, opts.vaultRoot)) {
     console.warn(`[gryphon] refused a detected ${label} binary inside the vault: ${detected}`);
-    detected = null;
-  }
-  if (detected) {
-    const v = probe(detected) || [0, 0, 0];
-    if (compareVersions(v, floor) >= 0) {
-      return { ok: true, path: detected, version: v };
-    }
-    // detected but below the overridden floor → fall through to too-old.
+  } else if (detected) {
+    // find*Binary ranks by the default floor, so a stricter one is checked here.
+    const v = mustAnswer ? usable(detected) : knownVersion(detected);
+    if (v || !mustAnswer) return { ok: true, path: detected, version: v, ...(own && !_sameFile(own, detected) ? { instead_of: own, instead_why: _whyNot(own, min) } : {}) };
   }
 
-  // Nothing valid anywhere. Report too-old when a present binary (configured
-  // or detected) parses but sits below the floor; else not-found.
-  const cfgV = (typeof configuredPath === "string" && configuredPath) ? probe(configuredPath) : null;
-  const detV = detected ? probe(detected) : null;
-  const belowFloor =
-    (cfgV && compareVersions(cfgV, floor) < 0 && cfgV) ||
-    (detV && compareVersions(detV, floor) < 0 && detV) ||
-    null;
+  // Detection drops a copy that is too old; name it, "not installed" would be wrong.
+  const others = signature ? unusableBinaries(label, opts.vaultRoot) : [];
+  const old = others.find((u) => u.why === "too-old");
+  if (!belowFloor && !silent && old) belowFloor = knownVersion(old.path);
   if (belowFloor) {
-    return { ok: false, error: "too-old", detail: `${label} v${belowFloor.join(".")} (< required v${min})` };
+    const v = (belowFloor).join(".");
+    return { ok: false, error: "too-old", detail: `${label} ${v === "0.0.0" ? "without a version number" : `v${v}`} (Gryphon needs v${min} or newer)` };
   }
+  // Detection drops a copy that didn't answer; name it, "not installed" would be wrong.
+  if (!silent) silent = others.find((u) => u.why === "no-answer")?.path || null;
+  if (silent) return { ok: false, error: "no-answer", detail: silent };
   return { ok: false, error: "not-found", detail: label };
 }
 
@@ -854,6 +976,8 @@ export {
   findAntigravityBinary,
   findNodeBinary,
   buildEnhancedPath,
+  cliEnv,
+  plainValue,
   detectFlatpakSandbox,
   clearBinaryDiscoveryCache,
   displayPath,
@@ -861,6 +985,11 @@ export {
   parseVersion,
   compareVersions,
   probeVersion,
+  knownVersion,
+  unusableBinaries,
+  claudeTooOldText,
+  otherCopyNotice,
+  _forgetSilence,
   _versionProbeTimeoutFor,
   resolveCliBinary,
   // Exported for unit tests (internal ranking primitives).

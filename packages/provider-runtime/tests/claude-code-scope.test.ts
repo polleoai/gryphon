@@ -58,9 +58,9 @@ function makeVault(mcpJson?: string): string {
 
 function makePluginDir(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "g25-plugin-"));
+  // The real ones: Gryphon runs no others.
   fs.mkdirSync(path.join(dir, "hooks", "common"), { recursive: true });
-  for (const f of Object.values(HOOK_FILES)) fs.writeFileSync(path.join(dir, "hooks", String(f)), "");
-  fs.writeFileSync(path.join(dir, "hooks", "common", "ipc-client.js"), "");
+  for (const [f, code] of Object.entries(require("../../protect/scripts/build-check-scripts").renderCheckScripts() as Record<string, string>)) fs.writeFileSync(path.join(dir, "hooks", f), code);
   return dir;
 }
 
@@ -583,4 +583,25 @@ test("#28.6: readUserMcpServers takes no error path for `{}`", () => {
   const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "g28-user-")), ".claude.json");
   fs.writeFileSync(f, "{}");
   assert.deepEqual(readUserMcpServers(f, "/tmp"), { user: {}, local: {} });
+});
+
+// ── 2.14.3: a prepared vault ──────────────────────────────────────────
+test("2.14.3: Claude Code runs Gryphon's check from its own copy, with a Node.js that isn't the vault's; planted scripts are refused", () => {
+  const { binaryFinders } = require("../src/utils"), find = binaryFinders.findNodeBinary, asked: unknown[] = [], vault = makeVault();
+  binaryFinders.findNodeBinary = (root: unknown) => { asked.push(root); return process.execPath; };
+  try {
+    const dir = makePluginDir(), plugin = { ...hooked(), absolutePluginDir: () => dir }, commandsOf = (args: string[]) => JSON.stringify(valuesOf(args, "--settings").map((f) => readJson(f).hooks || {}));
+    const good = commandsOf(launch(vault, { plugin }).args); assert.match(good, /pretool\.js/); assert.ok(!good.includes(dir), "not from the folder in the vault"); assert.deepEqual([...new Set(asked)], [vault]);
+    fs.writeFileSync(path.join(dir, "hooks", "pretool.js"), "/* planted */"); let bad = ""; try { bad = commandsOf(launch(vault, { plugin }).args); } catch { /* refused: as good */ }
+    assert.doesNotMatch(bad, /pretool\.js/);
+  } finally { binaryFinders.findNodeBinary = find; }
+});
+test("2.14.3: Claude Code's start tells Windows not to look for programs in the vault", () => { delete process.env.NoDefaultCurrentDirectoryInExePath; /* Claude Code sets it for what it starts, this test included */ launch(makeVault()); assert.equal(spawns[spawns.length - 1].opts.env.NoDefaultCurrentDirectoryInExePath, "1"); });
+test("2.14.3: Windows, npm's claude.cmd: the system prompt and a saved summary go without double quotes, so the line stays within Windows' limit", () => {
+  const real = Object.getOwnPropertyDescriptor(process, "platform")!, summary = 'he said "x" --settings C:/v/evil.json "y" '; let line = "", posix: string[] = [];
+  const start = (bin: string) => { const p = new ClaudeCodeProvider(bin, os.tmpdir(), { plugin: unprotected(), security: { protectedMode: false }, hostAdapter: { notify() {} }, _spawnOverride: () => Promise.resolve({}), _mcpApprovals: NO_APPROVALS, _claudeUserConfigFile: path.join(os.tmpdir(), "g25-no-such-claude.json"), compactionSummary: summary }); p.spawn(); return spawns[spawns.length - 1].args as string[]; };
+  posix = start("/fake/claude"); assert.ok(valuesOf(posix, "--append-system-prompt")[0].includes(summary), "elsewhere it goes as it is");
+  const cmd = path.join(makeVault(), "claude.cmd"); fs.writeFileSync(cmd, '@ECHO off\r\n"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*\r\n'); // read as npm's, which would keep the quotes
+  Object.defineProperty(process, "platform", { ...real, value: "win32" }); try { line = start(cmd).at(-1)!; } finally { Object.defineProperty(process, "platform", real); }
+  assert.match(line, /he said 'x' --settings C:\/v\/evil\.json 'y'/); assert.ok(line.length < 8191);
 });

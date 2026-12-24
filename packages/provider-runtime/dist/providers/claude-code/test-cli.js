@@ -80,7 +80,7 @@ function testCli(claudePath, { timeoutMs = _LIVENESS_TIMEOUT_MS } = {}) {
         }
         const isWindowsShim = process.platform === "win32" && /\.(cmd|bat)$/i.test(claudePath);
         const opts = {
-            env: { ...process.env, PATH: (0, utils_1.buildEnhancedPath)() },
+            env: (0, utils_1.cliEnv)(),
             // Never Obsidian's own cwd: launched from a shell that can be a vault
             // or project dir, and --print skips Claude Code's workspace-trust check,
             // so that dir's .claude/settings hooks and .mcp.json would run (#27).

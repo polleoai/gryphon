@@ -52,6 +52,7 @@ export declare const approvalsStoreVerdict: typeof mcpApprovals.approvalsStoreVe
 export { patchTargets };
 export declare const codexTrustOnlyOverlay: typeof buildTrustOnlyOverlay;
 export declare const ensureStoreGuardScript: typeof storeGuard.ensureStoreGuardScript;
+export { checkScriptsProblem, checkScriptsState, trustedCheckScripts } from "./check-scripts";
 export declare const snapshotSecurityStore: typeof securitySettings.snapshotSecurityStore;
 export declare const checkSecurityStoreTamper: typeof securitySettings.checkSecurityStoreTamper;
 export declare const onSecurityStoreTamper: typeof securitySettings.onSecurityStoreTamper;

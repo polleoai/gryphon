@@ -23,6 +23,7 @@
 
 import type OpenAI from "openai";
 import { translateSchemasToOpenAI } from "./tool-schema-translator";
+import { keepItems, streamModel, type ModelStream } from "./responses-stream";
 import {
   getActiveTools,
   executeTool,
@@ -32,7 +33,6 @@ import { BudgetExceededError } from "../../budget-error";
 import { isKnownCost, usageKnown } from "../../budget-guard";
 
 type ChatMessageParam = OpenAI.Chat.Completions.ChatCompletionMessageParam;
-type OpenAIChatStream = ReturnType<OpenAI["chat"]["completions"]["stream"]>;
 type OpenAIStreamParams = Parameters<OpenAI["chat"]["completions"]["stream"]>[0];
 type OpenAIUsage = Partial<OpenAI.Completions.CompletionUsage>;
 
@@ -41,6 +41,8 @@ type OpenAIUsage = Partial<OpenAI.Completions.CompletionUsage>;
 type OpenAIToolLoopContext = {
   responseFormat?: OpenAIStreamParams["response_format"] | null;
   maxUsdBudget?: number | null;
+  /** Whether the user pressed Stop: nothing more is sent or run then. */
+  stopped?: () => boolean;
   computeIterationCost?: ((usage: OpenAIUsage) => number) | null;
   priorCumulativeCost?: number;
   _loopCost?: number;
@@ -53,7 +55,7 @@ interface OpenAIToolLoopCallbacks {
   onMessage?: (text: string, type: string) => void;
   onTool?: (name: string) => void;
   onError?: (text: string) => void;
-  onStream?: (stream: OpenAIChatStream) => void;
+  onStream?: (stream: ModelStream) => void;
 }
 
 const MAX_ITERATIONS = 25;
@@ -75,7 +77,7 @@ async function runOpenAIToolLoop({
 }) {
   // ctx.responseFormat is set by the provider when the caller passes
   // { structuredOutput: { name, schema } }. It is injected into every
-  // chat.completions call in this loop so the vendor enforces the schema
+  // request in this loop so the vendor enforces the schema
   // grammar-side. It is NOT passed alongside tools — the structured-output
   // path is mutually exclusive with tool dispatch for the purposes of this
   // feature (a structuredOutput send is a single-shot request, not an
@@ -121,7 +123,9 @@ async function runOpenAIToolLoop({
   let finalMessage: { role: string; content: string } | null = null;
   let iterations = 0;
 
+  const stopped = () => { if (ctx && ctx.stopped && ctx.stopped()) throw new Error("Request was aborted."); };
   while (iterations < MAX_ITERATIONS) {
+    stopped(); // Stop may have come while a tool ran
     iterations++;
 
     // Build the messages array sent to OpenAI: prepend the system prompt
@@ -143,7 +147,7 @@ async function runOpenAIToolLoop({
     if (ctx && ctx.responseFormat) {
       streamParams.response_format = ctx.responseFormat;
     }
-    const stream = client.chat.completions.stream(streamParams);
+    const stream = streamModel(client, streamParams);
     if (callbacks.onStream) callbacks.onStream(stream);
 
     // OpenAI's `content` event delivers (delta, snapshot) — we forward
@@ -234,6 +238,7 @@ async function runOpenAIToolLoop({
     if (Array.isArray(message.tool_calls) && message.tool_calls.length > 0) {
       assistantTurn.tool_calls = message.tool_calls;
     }
+    keepItems(message, assistantTurn);
     history.push(assistantTurn);
 
     // Stop reasons: "stop" (normal end), "length" (max_tokens), "tool_calls"
@@ -284,7 +289,9 @@ async function runOpenAIToolLoop({
         continue;
       }
 
+      stopped();
       if (callbacks.onTool) callbacks.onTool(name);
+      stopped();
       const result = await executeTool(name, input, ctx);
 
       // Translate Anthropic-shape tool_result content (array of {type, text})

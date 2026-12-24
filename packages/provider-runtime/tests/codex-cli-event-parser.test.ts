@@ -227,6 +227,7 @@ test("_buildArgs constructs fresh-session args without resume (mode → sandbox 
     "exec", "--json", "--skip-git-repo-check",
     "--sandbox", "workspace-write",
     "-C", "/tmp/vault",
+    "-c", 'shell_environment_policy.exclude=["GIT_DIR"]', "-c", "features.shell_snapshot=false",
     "-m", "gpt-5.6-luna",
     ...["apps", "enable_mcp_apps", "plugins", "remote_plugin", "browser_use", "browser_use_external", "browser_use_full_cdp_access", "in_app_browser", "computer_use", "image_generation", "multi_agent", "multi_agent_v2", "connectors", "collab"].flatMap((f) => ["-c", `features.${f}=false`]),
     "--", "hello",
@@ -263,6 +264,7 @@ test("_buildArgs constructs resume args with raw thread_id (prefix stripped) and
     "exec", "resume", "abc-123",
     "--json", "--skip-git-repo-check",
     "-c", 'sandbox_mode="read-only"',
+    "-c", 'shell_environment_policy.exclude=["GIT_DIR"]', "-c", "features.shell_snapshot=false",
     ...["apps", "enable_mcp_apps", "plugins", "remote_plugin", "browser_use", "browser_use_external", "browser_use_full_cdp_access", "in_app_browser", "computer_use", "image_generation", "multi_agent", "multi_agent_v2", "connectors", "collab"].flatMap((f) => ["-c", `features.${f}=false`]),
     "--", "continue",
   ]);

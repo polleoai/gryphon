@@ -126,7 +126,7 @@ declare function effectiveSecuritySettings(settings: unknown, scope: SecuritySco
     paths?: unknown;
 }, opts?: {
     file?: string;
-    detect?: (kind: string) => string | null;
+    detect?: (kind: string, vaultRoot?: string | null) => string | null;
 }): EffectiveSecurity;
 /** Just the nine weakening values of a snapshot (for comparisons / logs). */
 declare function securityValuesOf(sec: unknown): SecurityValues;
@@ -185,7 +185,8 @@ type ResolvedCliPath = {
         value: string;
         reason: CliPathRejectReason;
     };
-    unavailable?: "not-found" | "too-old";
+    /** "no-answer" and "too-old" come with a path: an installed Claude Code that won't start as it is. */
+    unavailable?: "not-found" | "too-old" | "no-answer";
 };
 /**
  * Issue #30: the ONE resolver every CLI spawn and probe goes through.
@@ -194,8 +195,8 @@ type ResolvedCliPath = {
  *   2. this machine's store for (vault, hostId) — a user gesture here;
  *   3. detection (find*Binary).
  * Each candidate is validated (absolute; realpath is an executable regular
- * file; neither inside the vault) BEFORE its `--version` is probed, so an
- * unvalidated binary is never executed. `path` is the realpath computed in
+ * file; neither inside the vault), and nothing is run to find or check it
+ * (only several copies of one CLI, or Claude Code's, are asked who they are). `path` is the realpath computed in
  * this call — spawn exactly that. A rejected candidate comes back in
  * `rejected` (logged once) and resolution falls through. data.json is never
  * consulted. No hostId (an embedder that hasn't pinned one) → the store is
@@ -208,7 +209,12 @@ declare function resolveCliPath(kind: string, ctx?: {
     overrides?: {
         paths?: unknown;
     } | null;
-    detect?: (kind: string) => string | null;
+    detect?: (kind: string, vaultRoot?: string | null) => string | null;
+    unusable?: (binName: string, vaultRoot?: string | null) => Array<{
+        path: string;
+        why: "no-answer" | "too-old";
+    }>;
+    vaultRoot?: string;
 }): ResolvedCliPath;
 type StoreSnapshot = {
     file: string;

@@ -17,7 +17,6 @@ process.chdir(REPO_ROOT);
 const PLUGIN_DIR = path.join("packages", "plugin");
 const PLUGIN_SRC = path.join(PLUGIN_DIR, "src");
 const PROTECT_DIR = path.join("packages", "protect");
-const PROTECT_SRC = path.join(PROTECT_DIR, "src");
 
 const watch = process.argv.includes("--watch");
 
@@ -53,26 +52,9 @@ const HOOK_FILES = [
   "hooks/common/dialects.js",
 ];
 
-// Hook source-of-truth: every hook script (and its helper modules) lives
-// under packages/protect/src/. The entry hook files and ipc-client are
-// TS sources that must be transpiled; the two shared modules (injection-
-// patterns, untrusted-framing) are also TS. All are produced via
-// esbuild.transform so the shipped artifacts are plain runnable CJS.
-//
-// Fallback rule: if a .ts source is absent (partially-migrated tree),
-// fall back to the same path with .js extension.
-const HOOK_SOURCE_OVERRIDES = {
-  "hooks/pretool.js":                   path.join(PROTECT_SRC, "hooks", "pretool.ts"),
-  "hooks/posttool.js":                  path.join(PROTECT_SRC, "hooks", "posttool.ts"),
-  "hooks/session-start.js":             path.join(PROTECT_SRC, "hooks", "session-start.ts"),
-  "hooks/session-end.js":               path.join(PROTECT_SRC, "hooks", "session-end.ts"),
-  "hooks/user-prompt.js":               path.join(PROTECT_SRC, "hooks", "user-prompt.ts"),
-  "hooks/notification.js":              path.join(PROTECT_SRC, "hooks", "notification.ts"),
-  "hooks/common/ipc-client.js":         path.join(PROTECT_SRC, "hooks", "common", "ipc-client.ts"),
-  "hooks/common/injection-patterns.js": path.join(PROTECT_SRC, "injection-patterns.ts"),
-  "hooks/common/untrusted-framing.js":  path.join(PROTECT_SRC, "untrusted-framing.ts"),
-  "hooks/common/dialects.js":           path.join(PROTECT_SRC, "hooks", "common", "dialects.ts"),
-};
+// How they are made, and the list of what they must be (Gryphon runs no others):
+// packages/protect/scripts/build-check-scripts.ts.
+const { renderCheckScripts, assertHashesCurrent } = require("../protect/scripts/build-check-scripts");
 
 // Artifacts Obsidian loads from <vault>/.obsidian/plugins/gryphon/ when the
 // plugin is enabled. Keep this list in sync with what `copyToVault` pushes.
@@ -175,36 +157,13 @@ function discoverSyncTargets() {
  * and keeps the hook files readable for on-disk inspection.
  */
 async function syncHooks() {
+  const scripts = renderCheckScripts();
+  assertHashesCurrent(scripts);
   for (const artifactRel of HOOK_FILES) {
-    // Default source: <PROTECT_SRC>/<artifactRel> — every hook script is
-    // owned by the protect package now (Stage 2 of the workspace split).
-    let src = HOOK_SOURCE_OVERRIDES[artifactRel]
-      || path.join(PROTECT_SRC, artifactRel);
-    // Fallback: if the configured .ts source is absent (partially-migrated
-    // tree), try the same path with .js so a partially-done migration still
-    // builds correctly.
-    if (src.endsWith(".ts") && !fs.existsSync(src)) {
-      const jsFallback = src.replace(/\.ts$/, ".js");
-      if (fs.existsSync(jsFallback)) src = jsFallback;
-    }
-    const dest = artifactRel;   // e.g. "hooks/pretool.js"
-    const destDir = path.dirname(dest);
-    if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true });
-    // .ts source files (hook entry files + shared modules migrated to
-    // TypeScript) need to be transpiled to plain JS before copying so the
-    // hook scripts (which run under bare Node, no tsx loader) can require
-    // them. esbuild.transform strips all TS syntax and emits CJS.
-    if (src.endsWith(".ts")) {
-      const tsContent = fs.readFileSync(src, "utf8");
-      const result = await esbuild.transform(tsContent, {
-        loader: "ts",
-        format: "cjs",
-        target: "node18",
-      });
-      fs.writeFileSync(dest, result.code);
-    } else {
-      fs.copyFileSync(src, dest);
-    }
+    const code = scripts[artifactRel.replace(/^hooks\//, "")];
+    if (typeof code !== "string") throw new Error(`no source for ${artifactRel} (build-check-scripts.ts)`);
+    fs.mkdirSync(path.dirname(artifactRel), { recursive: true });
+    fs.writeFileSync(artifactRel, code);
   }
 }
 
@@ -313,6 +272,8 @@ const installToVaultPlugin = {
       try {
         await syncHooks();
       } catch (e) {
+        // A build whose scripts Gryphon would refuse isn't one.
+        if (!watch) throw e;
         console.warn(`[hooks] sync failed: ${e.message}`);
       }
       copyToVault(resolveSyncTargets());
@@ -385,6 +346,7 @@ async function run() {
       console.log("No sync targets — set GRYPHON_VAULT or unset GRYPHON_NO_DEFAULT_SYNC to enable.");
     }
   } else {
+    assertHashesCurrent(renderCheckScripts());
     const result = await esbuild.build(config);
     const size = fs.statSync(config.outfile).size;
     console.log(`Built ${config.outfile} — ${(size / 1024).toFixed(1)} kb`);

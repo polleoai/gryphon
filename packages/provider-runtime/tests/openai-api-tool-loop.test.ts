@@ -111,10 +111,9 @@ test("loop: system prompt is prepended to messages but not to history", async ()
     ctx: { vaultRoot: tmpVault() },
     callbacks: {},
   });
-  // The first call's params.messages should include the system prompt
+  // The first request should open with the system prompt
   const params = client.calls[0];
-  assert.equal(params.messages[0].role, "system");
-  assert.equal(params.messages[0].content, "you are gryphon");
+  assert.deepEqual(params.input[0], { role: "developer", content: "you are gryphon" });
   // But history itself should not contain the system prompt
   assert.equal(history[0].role, "user");
 });
@@ -184,25 +183,6 @@ test("loop: malformed tool arguments JSON → tool error message, loop continues
   const toolMsg = history.find((m) => m.role === "tool");
   assert.ok(toolMsg, "tool result must be appended");
   assert.match(toolMsg.content, /not valid JSON/);
-});
-
-test("loop: unsupported tool type → synthesized tool error, loop continues", async () => {
-  const client = new MockClient();
-  client.queueResponse(chunkResp(null, "tool_calls", [{
-    id: "call_x",
-    type: "code_interpreter",  // future type Gryphon doesn't wire up
-  }]));
-  client.queueResponse(chunkResp("ok", "stop"));
-
-  const history = [{ role: "user", content: "x" }];
-  await runOpenAIToolLoop({
-    client, model: "gpt-4o", systemPrompt: "sys", history,
-    ctx: { vaultRoot: tmpVault() }, callbacks: {},
-  });
-
-  const toolMsg = history.find((m) => m.role === "tool");
-  assert.match(toolMsg.content, /code_interpreter/);
-  assert.match(toolMsg.content, /not supported/);
 });
 
 test("loop: parallel tool_calls in one turn dispatch in order", async () => {

@@ -189,6 +189,19 @@ declare class CodexProvider {
      */
     _keepsOwnSandbox(): boolean;
     /**
+     * The environment of every Codex start. At the start of a turn Codex runs
+     * `git status` itself, outside its sandbox, and git runs programs the
+     * repository's own settings name (a filter, for one): a vault that came with a
+     * `.git` folder could run anything on the first message, in Plan too. So for
+     * Codex's own git there is no repository (its plugin list takes the value away:
+     * _PLUGIN_LIST): the path lies below a file, where
+     * nobody can put one. Set last, in every mode. _GIT_FOR_COMMANDS keeps git
+     * working for the commands Codex runs for the user, in its sandbox.
+     */
+    _spawnEnv(hookExtras: {
+        env?: Record<string, string | undefined>;
+    }): NodeJS.ProcessEnv;
+    /**
      * Build the argv for one `codex exec` (or `codex exec resume`) spawn.
      * Each turn rebuilds args from scratch — the process is one-shot, so
      * we don't carry argv state between turns.

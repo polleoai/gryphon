@@ -120,9 +120,10 @@ test("Windows: no taskkill for a pid of 0, 1 or a non-integer", { skip: POSIX ? 
     const key = -990003;
     registry._registry.set(key, { child: fakeChild(424243), label: "good", pgid: null, startedAt: Date.now() });
     try { registry._killAllSync(); } finally { registry._registry.delete(key); }
+    const own = require("path").win32.join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe"); // Windows' own, by its full path (2.14.3)
     assert.deepEqual(taskkills().map((a) => [a[0], a[1]]), [
-      ["taskkill", ["/pid", "424242", "/T", "/F"]],
-      ["taskkill", ["/pid", "424243", "/T", "/F"]],
+      [own, ["/pid", "424242", "/T", "/F"]],
+      [own, ["/pid", "424243", "/T", "/F"]],
     ], "a valid pid reaches taskkill through the stubbed spawn and spawnSync");
   } finally { cp.spawn = real.spawn; cp.spawnSync = real.spawnSync; }
 });
@@ -220,4 +221,12 @@ test("source scan: _isChildPid itself requires an integer above 1", { skip: BUND
   assert.ok(def, "_isChildPid is defined");
   assert.match(def![1], /Number\.isInteger\(pid\)/);
   assert.match(def![1], /> 1\b/);
+});
+
+test("2.14.3: on Windows programs are stopped with Windows' own taskkill, never one of that name in the vault", { skip: process.env.GRYPHON_KILLGUARD_BUNDLED ? "needs the source files; on the Windows VM the test 'Windows: no taskkill …' checks the full path itself" : false }, () => {
+  // Read as Windows, in a process of its own: which file would be started?
+  const code = `Object.defineProperty(process, "platform", { value: "win32" }); process.env.SystemRoot = "C:\\\\Windows"; const cp = require("child_process"), seen = []; cp.spawn = cp.spawnSync = (f) => { seen.push(f); return { on() {}, once() {}, unref() {}, status: 0 }; };
+    const r = require(${JSON.stringify(require.resolve("../src/subprocess-registry"))}); r.killProcessTree({ pid: 4242, kill() {}, once() {}, on() {} }); console.log(JSON.stringify(seen));`;
+  const out = require("child_process").execFileSync(process.execPath, ["--import", "tsx", "--input-type=commonjs", "-e", code], { cwd: require("path").join(__dirname, ".."), encoding: "utf8", timeout: 20000 });
+  const seen = JSON.parse(out.trim().split("\n").pop()); require("node:assert/strict").ok(seen.length > 0); require("node:assert/strict").ok(seen.every((f: string) => f === "C:\\Windows\\System32\\taskkill.exe"), out);
 });

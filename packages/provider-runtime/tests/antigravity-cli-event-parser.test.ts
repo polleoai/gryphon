@@ -453,6 +453,20 @@ test("no plugin context: spawn is allowed but never auto-approved", () => {
   assert.equal(d.autoApprove, false, "a probe must not auto-approve");
 });
 
+test("security values without a plugin: protection was asked for, so agy is refused", () => {
+  // An app that embeds this provider may pass `security` and no plugin. Nothing can
+  // check agy there; only YOLO with Protected Mode off, the caller's own choice, starts it.
+  // (Through 2.14.2 no test saw this case: the break "agy-no-plugin" survived.)
+  for (const protectedMode of [true, false]) for (const permissionMode of ["bypassPermissions", "default", "acceptEdits", "plan", undefined]) {
+    const p = new AntigravityCliProvider("/bin/agy", "/tmp/vault", { security: { protectedMode }, permissionMode });
+    const d = p._autoApproveDecision({ ok: false, degradationReason: "no plugin" });
+    assert.deepEqual([d.refuse, d.autoApprove], [true, false], `Protected Mode ${protectedMode}, ${permissionMode}`);
+    assert.match(d.message, /^Gryphon won't start Antigravity/);
+  }
+  const yolo = new AntigravityCliProvider("/bin/agy", "/tmp/vault", { security: { protectedMode: false }, permissionMode: "bypassPermissions" });
+  assert.equal(yolo._autoApproveDecision({ ok: false, degradationReason: "no node binary found" }).refuse, false);
+});
+
 test("guardrail live: auto-approve is granted", () => {
   const p = new AntigravityCliProvider("/bin/agy", "/tmp/vault", { plugin: { settings: {} } });
   const d = p._autoApproveDecision({ ok: true, mode: "full" });

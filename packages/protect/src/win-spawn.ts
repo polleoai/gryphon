@@ -30,9 +30,8 @@
  * ---
  * Build the cmd.exe command line ourselves and use Node's
  * `windowsVerbatimArguments: true` flag to bypass automatic re-escaping.
- * Then quote each argument per the Windows CommandLineToArgvW rules
- * AND escape cmd.exe metacharacters with `^`. Newlines inside a
- * properly-quoted region survive cmd.exe's tokenizer.
+ * Then quote every argument so that it is only text for cmd.exe, both
+ * times it reads it (see _quoteArg).
  *
  * This is the canonical approach used by `cross-spawn` and similar
  * cross-platform-spawn libraries. Node 20+ requires either `shell:true`
@@ -49,6 +48,9 @@
  * The caller still merges its own spawn options (cwd, env, stdio).
  */
 
+import * as path from "path";
+import { readRegularFile } from "./safe-read";
+
 /**
  * Detect a Windows .cmd / .bat shim. Callers gate the wrap on this so
  * the non-Windows / non-shim path stays untouched.
@@ -60,87 +62,46 @@ function isWindowsShim(commandPath: unknown): boolean {
 }
 
 /**
- * Quote an argument per CommandLineToArgvW conventions so it round-trips
- * through CreateProcess. Then escape cmd.exe metacharacters so the
- * cmd.exe /c parser doesn't interpret them as redirections / pipes.
+ * Quote one argument for a `.cmd` file.
  *
- * Algorithm:
- *   - Empty string → `""`
- *   - No spaces, tabs, newlines, or quotes → return as-is (no quoting
- *     needed, fast path).
- *   - Else: Walk the string. Every `"` becomes `\"`. Trailing
- *     backslashes before a `"` (or end-of-string before the closing
- *     quote) get doubled. Wrap the whole thing in `"..."`.
- *   - Finally, escape cmd.exe metacharacters with `^`. We do this
- *     AFTER the argv-quoting because the metachars must be escaped
- *     wherever they appear, including inside quoted regions (cmd.exe
- *     interprets metachars even inside double quotes when it's parsing
- *     for special handling like `&` chaining).
+ * cmd.exe reads it twice: on its own line, and again where npm's file puts `%*` into
+ * a new one. A `^` protects a character only once, so with one of them an `&` in a
+ * note's name or in a setting of the vault started a command (through 2.14.2).
+ *
+ * So text goes between plain quotes, where everything but `%` is just text however
+ * often it is read. A quote in the text steps out of them and in again: `"\\^^^""`. Of
+ * the three `^` one is left after the first reading and none after the second, so
+ * cmd.exe never loses track of the quotes, and the program gets `\\"`, which Node.js and
+ * claude.exe read the same (they differ on `""`, and claude.exe would take the text
+ * after it as options). That is right for exactly two readings: see _whoGets.
+ *
+ * `%NAME%` is filled in even inside quotes. `%%cd:~,%` is a `%` and an empty piece of
+ * the current folder's name, which breaks every such name.
  */
 function _quoteArg(arg: string): string {
-  if (arg === "") return '""';
+  // Backslashes count only before a quote, the closing one included.
+  return _percent(`"${arg.split('"').map((part) => part.replace(/(\\+)$/, "$1$1")).join('"\\^^^""')}"`);
+}
+const _percent = (s: string) => s.replace(/%/g, "%%cd:~,%");
 
-  let argvQuoted;
-  if (!/[\s"]/.test(arg)) {
-    argvQuoted = arg;
-  } else {
-    let inner = "";
-    let i = 0;
-    while (i < arg.length) {
-      const c = arg[i];
-      if (c === "\\") {
-        let bs = 0;
-        while (i < arg.length && arg[i] === "\\") {
-          bs++;
-          i++;
-        }
-        // If next char is a quote OR we're at end-of-string, the
-        // closing wrapper-quote will treat these backslashes as
-        // escapes. Double them so the parser sees the literal count.
-        if (i === arg.length) {
-          inner += "\\".repeat(bs * 2);
-        } else if (arg[i] === '"') {
-          inner += "\\".repeat(bs * 2) + '\\"';
-          i++;
-        } else {
-          inner += "\\".repeat(bs);
-        }
-      } else if (c === '"') {
-        inner += '\\"';
-        i++;
-      } else {
-        inner += c;
-        i++;
-      }
-    }
-    argvQuoted = '"' + inner + '"';
-  }
+function _readStartFile(file: string): string | null {
+  const r = readRegularFile(file, { follow: true });
+  return r.raw;
+}
 
-  // Escape cmd.exe metacharacters. Done AFTER argv-quoting because
-  // cmd.exe scans the entire command line before any program receives
-  // argv; a `>` even inside our quoted region could be misinterpreted
-  // depending on cmd.exe's mood. Escaping with `^` is unconditionally
-  // safe for `&`, `|`, `<`, `>`, `^`, `(`, `)`.
-  //
-  // KNOWN LIMITATION (V13H-4): caret-escape does NOT reliably suppress
-  // cmd.exe's `%VAR%` variable expansion. cmd.exe's `%`-pass runs
-  // BEFORE caret-handling, so `^%PATH^%` still expands to the value
-  // of `PATH` rather than passing the literal `%PATH%` text through.
-  // Same caveat for delayed-expansion `!VAR!` when delayed expansion
-  // is enabled in the user's cmd.exe environment.
-  //
-  // Real-world impact: a user prompt that says literally
-  // `please print %USERNAME%` will reach the CLI as
-  // `please print <expanded-username>` rather than the literal text.
-  // This is a Windows-cmd.exe constraint, not a Gryphon bug — every
-  // tool that wraps cmd.exe shims (cross-spawn, npm, etc.) has the
-  // same caveat. The robust workarounds (set quote-mode +
-  // setlocal/EnableDelayedExpansion, or insert a literal `^` mid-name
-  // to break the expansion match) each introduce their own foot-guns
-  // (the latter changes the user's literal text) so we accept this
-  // trade-off and document it. If a future user hits this, the fix
-  // is to pipe the prompt via stdin instead of argv on Windows.
-  return argvQuoted.replace(/[&|<>^()%!]/g, "^$&");
+/**
+ * Who gets the line from a start file. "program": Node.js or the package's own program,
+ * as npm and pnpm write it; the only case where a quote inside an argument is safe.
+ * "file": another start file, which reads the line again (Yarn 1, Scoop). "unknown":
+ * anything else, such as Volta, which builds a new line for cmd.exe itself.
+ */
+function _whoGets(text: string | null): "program" | "file" | "unknown" {
+  const passes = (text || "").split(/\r?\n/).filter((l) => l.includes("%*"));
+  if (!passes.length) return "unknown";
+  const NODE = /^(?:.*& )?\s*@?(?:"%_prog%"|"%~dp0\\node\.exe"|node)\s+"[^"]+\.[cm]?js"\s*%\*\s*$/i;
+  const OWN = /^\s*@?"%(?:~dp0|dp0%)\\[^"&|]*\\node_modules\\[^"]+\.(?:exe|js)"\s*%\*\s*$|^\s*@?"%(?:~dp0|dp0%)\\?node_modules\\[^"]+\.(?:exe|js)"\s*%\*\s*$/i;
+  if (passes.every((l) => NODE.test(l) || OWN.test(l))) return "program";
+  return passes.every((l) => /^\s*@?"[^"]+\.(?:cmd|bat)"\s*%\*\s*$/i.test(l)) ? "file" : "unknown";
 }
 
 /**
@@ -181,32 +142,47 @@ function _collapseNewlines(arg: unknown): string {
  *   1. Collapses newlines in each arg to spaces (cmd.exe truncates
  *      multi-line command lines at the first newline regardless of
  *      quoting).
- *   2. Quotes each arg per CommandLineToArgvW + cmd.exe metachar
- *      rules so spaces, quotes, and shell-meta don't corrupt the
- *      child's argv.
+ *   2. Quotes each arg so that cmd.exe sees only text, both times it
+ *      reads the line, and the program gets it unchanged.
  *   3. Wraps the whole command line in an outer pair of quotes (the
  *      `/d /s /c` double-wrap trick) so a quoted argv0 path with
  *      spaces survives.
  *   4. Sets windowsVerbatimArguments so Node doesn't re-escape the
  *      command line we just carefully constructed.
  */
-function wrapForCmdShim(commandPath: string, args: string[]): { command: string; args: string[]; options: { windowsVerbatimArguments: boolean } } {
+function wrapForCmdShim(commandPath: string, args: string[], read: (file: string) => string | null = _readStartFile): { command: string; args: string[]; options: { windowsVerbatimArguments: boolean } } {
   // Step 1: collapse newlines BEFORE quoting so the whole pipeline
   // works on a guaranteed single-line input.
-  const safeArgs = args.map(_collapseNewlines);
+  let safeArgs = args.map(_collapseNewlines);
+  const special = (a: string) => /["&|<>^%]/.test(a);
+  const to = safeArgs.some(special) ? _whoGets(read(commandPath)) : "program";
+  // Such a program puts quotes only around what has a space or a tab in it.
+  // And a path can't take the look-alike below: it could name another folder.
+  const bare = to === "program" ? undefined : safeArgs.find((a) => (to === "unknown" && special(a.replace(/"/g, "")) && !/[ \t]/.test(a)) || (a.includes("%") && /^([a-z]:[\\/]|\\\\)/i.test(a)));
+  if (bare !== undefined) {
+    throw new Error(`"${bare}" can't be passed on safely: ${commandPath} isn't a start file Gryphon knows. ` +
+      "Install the assistant with npm or its own installer, or use a name without the characters & | < > ^ %.");
+  }
+  // Read more than twice, no quote inside an argument is safe. `'` means the same to a
+  // model, and to Codex in its -c settings.
+  // Another cmd.exe may fill in %NAME% again, and a value can hold a quote: a look-alike instead.
+  if (to !== "program") safeArgs = safeArgs.map((a) => a.replace(/"/g, "'").replace(/%/g, "\uFF05"));
 
   // Step 2 & 3: wrap argv0 (codex.cmd path) in quotes so a path
-  // with spaces (C:\Program Files\...) tokenizes correctly.
-  const quotedCmd = '"' + commandPath.replace(/"/g, '\\"') + '"';
+  // with spaces (C:\Program Files\...) tokenizes correctly. No path on
+  // Windows holds a quote.
+  const quotedCmd = _percent(`"${commandPath}"`);
   const quotedArgs = safeArgs.map(_quoteArg).join(" ");
+  // /e:ON and /v:OFF: the line means the same whatever the computer's settings.
   // Outer wrap: `cmd.exe /d /s /c "<line>"` — /s + outer quotes is
   // the canonical pattern from cmd.exe /? documentation that keeps
   // both an argv0-with-spaces and the quoted args parsed correctly.
   const cmdLine = `"${quotedCmd} ${quotedArgs}"`;
 
   return {
-    command: "cmd.exe",
-    args: ["/d", "/s", "/c", cmdLine],
+    // Never plain "cmd.exe": Windows would look for it in the start folder, the vault, first.
+    command: path.win32.join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe"),
+    args: ["/e:ON", "/v:OFF", "/d", "/s", "/c", cmdLine],
     options: {
       windowsVerbatimArguments: true,
     },

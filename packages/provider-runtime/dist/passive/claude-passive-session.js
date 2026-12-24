@@ -94,7 +94,8 @@ function normalizeUsage(u) {
 class ClaudePassiveSession {
     constructor(config) {
         this.config = config;
-        this.claudePath = config.claudePath || (0, utils_1.findClaudeBinary)() || "claude";
+        this.claudePath = "";
+        this._findClaude();
         this._spawnOverride = config._spawnOverride || null;
         this._mcpConfigPath = config._mcpConfigPath || null;
         this._allowedTools = config._allowedTools || null;
@@ -143,14 +144,31 @@ class ClaudePassiveSession {
         }
         return out;
     }
+    /** Looks again as long as nothing was found: a first answer can be slow. */
+    _findClaude() {
+        if (!this.claudePath)
+            this.claudePath = this.config.claudePath || (0, utils_1.findClaudeBinary)(this.config.cwd) || "";
+    }
     _spawn() {
+        this._findClaude();
+        // Never just "claude", and never an app's own path unchecked: the system would take
+        // whatever program has that name, and an old Claude Code runs programs from the folder.
+        if (!this._spawnOverride) {
+            const r = (0, utils_1.resolveCliBinary)("claude-code", this.claudePath || undefined, undefined, { vaultRoot: this.config.cwd });
+            if (!r.ok) {
+                throw new Error(r.error === "too-old" ? (0, utils_1.claudeTooOldText)(r.detail)
+                    : r.error === "no-answer" ? `The Claude CLI at ${r.detail} didn't answer in time. Try again.`
+                        : "Claude CLI not found. Install it, or set the full path in Settings → Gryphon → Claude CLI path.");
+            }
+            this.claudePath = r.path;
+        }
         const opts = {};
         if (this._mcpConfigPath)
             opts.mcpConfigPath = this._mcpConfigPath;
         if (this._allowedTools && this._allowedTools.length > 0)
             opts.allowedTools = this._allowedTools;
         const args = (0, arg_builder_1.buildPassiveArgs)(this.config, opts);
-        const spawnOpts = { cwd: this.config.cwd, env: { ...process.env, PATH: (0, utils_1.buildEnhancedPath)() }, stdio: ["pipe", "pipe", "pipe"] };
+        const spawnOpts = { cwd: this.config.cwd, env: (0, utils_1.cliEnv)(), stdio: ["pipe", "pipe", "pipe"] };
         const proc = this._spawnOverride
             ? this._spawnOverride(args, spawnOpts)
             // stdio is all "pipe", so stdin/stdout/stderr are non-null.

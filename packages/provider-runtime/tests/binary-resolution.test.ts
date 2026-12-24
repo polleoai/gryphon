@@ -34,7 +34,7 @@ const isWindows = process.platform === "win32";
 // --- pure helpers -------------------------------------------------------
 
 test("parseVersion extracts a dotted triple from noisy --version output", () => {
-  assert.deepEqual(utils.parseVersion("2.1.181 (Claude Code)"), [2, 1, 181]);
+  assert.deepEqual(utils.parseVersion("2.1.358 (Claude Code)"), [2, 1, 358]);
   assert.deepEqual(utils.parseVersion("codex 0.9"), [0, 9, 0]); // pair → patch 0
   assert.deepEqual(utils.parseVersion("gemini-cli v1.2.3\n"), [1, 2, 3]);
   assert.equal(utils.parseVersion("no digits here"), null);
@@ -43,8 +43,8 @@ test("parseVersion extracts a dotted triple from noisy --version output", () => 
 });
 
 test("compareVersions orders [maj,min,patch] triples; missing parts == 0", () => {
-  assert.ok(utils.compareVersions([2, 1, 181], [1, 0, 108]) > 0);
-  assert.ok(utils.compareVersions([1, 0, 108], [2, 1, 181]) < 0);
+  assert.ok(utils.compareVersions([2, 1, 358], [1, 0, 108]) > 0);
+  assert.ok(utils.compareVersions([1, 0, 108], [2, 1, 358]) < 0);
   assert.equal(utils.compareVersions([1, 2, 3], [1, 2, 3]), 0);
   assert.equal(utils.compareVersions([1, 2, 0], [1, 2]), 0);
   assert.ok(utils.compareVersions([1, 3], [1, 2, 9]) > 0);
@@ -55,9 +55,9 @@ test("compareVersions orders [maj,min,patch] triples; missing parts == 0", () =>
 test("probeVersion parses stdout and caches by path", () => {
   utils.clearBinaryDiscoveryCache();
   let calls = 0;
-  const fakeRun = () => { calls++; return "2.1.181 (Claude Code)"; };
-  assert.deepEqual(utils.probeVersion("/a/claude", fakeRun), [2, 1, 181]);
-  assert.deepEqual(utils.probeVersion("/a/claude", fakeRun), [2, 1, 181]);
+  const fakeRun = () => { calls++; return "2.1.358 (Claude Code)"; };
+  assert.deepEqual(utils.probeVersion("/a/claude", fakeRun), [2, 1, 358]);
+  assert.deepEqual(utils.probeVersion("/a/claude", fakeRun), [2, 1, 358]);
   assert.equal(calls, 1, "second call served from cache");
 });
 
@@ -150,11 +150,14 @@ test("_findViaLoginShell does NOT cache a transient login-shell TIMEOUT — it s
   };
   // First call: timeout → null, NOT cached.
   assert.equal(utils._findViaLoginShell("gemini", coldThenWarm), null, "cold timeout → null");
-  // Second call: must re-run the runner (transient null wasn't cached). The
+  // Within the same send it isn't asked again: each look would hold the window up for 2 s.
+  assert.equal(utils._findViaLoginShell("codex", coldThenWarm), null); assert.equal(calls, 1, "one hang, one wait, for every name");
+  // A few seconds later it must re-run the runner (transient null wasn't cached). The
   // returned path is gated by fs.accessSync(X_OK); a synthetic path won't be
   // executable, so the resolved value is null — but the RUNNER must have fired
   // twice, proving the timeout wasn't cached.
-  utils._findViaLoginShell("gemini", coldThenWarm);
+  const now = Date.now; Date.now = () => now() + 6000;
+  try { utils._findViaLoginShell("gemini", coldThenWarm); } finally { Date.now = now; }
   assert.equal(calls, 2, "transient timeout must re-probe on the next call (not cached)");
 });
 
@@ -194,17 +197,17 @@ function tmpDir(): string {
 test("resolveCliBinary: valid configured path wins (R7 override)", { skip: isWindows }, () => {
   utils.clearBinaryDiscoveryCache();
   const dir = tmpDir();
-  const good = fakeCli(dir, "claude", "2.1.181 (Claude Code)");
+  const good = fakeCli(dir, "claude", "2.1.358 (Claude Code)");
   const res = utils.resolveCliBinary("claude-code", good);
   assert.equal(res.ok, true);
   assert.equal(res.path, good);
-  assert.deepEqual(res.version, [2, 1, 181]);
+  assert.deepEqual(res.version, [2, 1, 358]);
 });
 
 test("resolveCliBinary: empty config self-heals to the detected newest (R1/R4)", { skip: isWindows }, () => {
   utils.clearBinaryDiscoveryCache();
   const dir = tmpDir();
-  const detected = fakeCli(dir, "claude", "2.1.181 (Claude Code)");
+  const detected = fakeCli(dir, "claude", "2.1.358 (Claude Code)");
   const orig = utils.binaryFinders.findClaudeBinary;
   utils.binaryFinders.findClaudeBinary = () => detected;
   try {
@@ -219,7 +222,7 @@ test("resolveCliBinary: empty config self-heals to the detected newest (R1/R4)",
 test("resolveCliBinary: missing configured path self-heals to detector (R4)", { skip: isWindows }, () => {
   utils.clearBinaryDiscoveryCache();
   const dir = tmpDir();
-  const detected = fakeCli(dir, "claude", "2.1.181 (Claude Code)");
+  const detected = fakeCli(dir, "claude", "2.1.358 (Claude Code)");
   const orig = utils.binaryFinders.findClaudeBinary;
   utils.binaryFinders.findClaudeBinary = () => detected;
   try {
@@ -252,7 +255,7 @@ test("findClaudeBinary picks the NEWEST installed, not the first-listed (R2)", {
   // Two real fakes; we feed them straight to the ranking helper through
   // resolveCliBinary by stubbing the detector to a custom ranker over both.
   const stale = fakeCli(dir, "claude-stale", "1.0.108 (Claude Code)");
-  const current = fakeCli(dir, "claude-current", "2.1.181 (Claude Code)");
+  const current = fakeCli(dir, "claude-current", "2.1.358 (Claude Code)");
   // Probe both, assert the comparison the resolver relies on.
   const vStale = utils.probeVersion(stale);
   const vCurrent = utils.probeVersion(current);
@@ -318,7 +321,7 @@ test("_pickNewestValid picks the newest even when the stale path is listed first
   utils.clearBinaryDiscoveryCache();
   const dir = tmpDir();
   const stale = fakeCli(dir, "claude-stale", "1.0.108 (Claude Code)");
-  const current = fakeCli(dir, "claude-current", "2.1.181 (Claude Code)");
+  const current = fakeCli(dir, "claude-current", "2.1.358 (Claude Code)");
   const best = utils._pickNewestValid([stale, current], "0.0.0"); // stale FIRST
   assert.equal(best.path, current);
 });
@@ -334,7 +337,7 @@ test("_pickNewestValid rejects a below-floor candidate even if it's the only one
 test("_collectPresentBinaries returns only existing executables, deduped (R6)", { skip: isWindows }, () => {
   utils.clearBinaryDiscoveryCache();
   const dir = tmpDir();
-  const real = fakeCli(dir, "claude", "2.1.181 (Claude Code)");
+  const real = fakeCli(dir, "claude", "2.1.358 (Claude Code)");
   const present = utils._collectPresentBinaries([real, real, "/no/such/claude"], "claude", false);
   assert.equal(present.filter((p: string) => p === real).length, 1, "deduped");
   assert.ok(!present.includes("/no/such/claude"), "non-existent excluded");
@@ -502,7 +505,7 @@ const ELECTRON_OUTPUT = "[12345:1005/163012.345678:INFO:CONSOLE(1)] starting";
 test("parseVersion ignores decimals embedded in log noise (issue #24)", () => {
   assert.equal(utils.parseVersion(ELECTRON_OUTPUT), null);
   // Real CLI shapes still parse.
-  assert.deepEqual(utils.parseVersion("2.1.290 (Claude Code)"), [2, 1, 290]);
+  assert.deepEqual(utils.parseVersion("2.1.353 (Claude Code)"), [2, 1, 353]);
   assert.deepEqual(utils.parseVersion("codex-cli 0.46.0"), [0, 46, 0]);
   assert.deepEqual(utils.parseVersion("0.41.2-preview.1"), [0, 41, 2]);
 });
@@ -512,9 +515,9 @@ test("probeVersion rejects claude candidates without the (Claude Code) marker (i
   const sig = utils._versionSignatureFor("claude");
   assert.equal(utils.probeVersion("/App/claude-electron", () => ELECTRON_OUTPUT, sig), null);
   assert.equal(utils.probeVersion("/App/claude-desktop", () => "2.19675.1", sig), null);
-  const failedRun = () => { const e: any = new Error("exit 1"); e.stdout = "2.1.290 (Claude Code)"; throw e; };
+  const failedRun = () => { const e: any = new Error("exit 1"); e.stdout = "2.1.353 (Claude Code)"; throw e; };
   assert.equal(utils.probeVersion("/App/claude-failed", failedRun, sig), null, "non-zero exit output rejected");
-  assert.deepEqual(utils.probeVersion("/cli/claude", () => "2.1.290 (Claude Code)", sig), [2, 1, 290]);
+  assert.deepEqual(utils.probeVersion("/cli/claude", () => "2.1.353 (Claude Code)", sig), [2, 1, 353]);
 });
 
 test("_pickNewestValid returns the CLI, not the desktop app (issue #24)", { skip: isWindows }, () => {
@@ -522,7 +525,7 @@ test("_pickNewestValid returns the CLI, not the desktop app (issue #24)", { skip
   const dir = tmpDir();
   const app = fakeCli(dir, "claude-app", "2.19675.1");
   const appLog = fakeCli(dir, "claude-applog", ELECTRON_OUTPUT);
-  const cli = fakeCli(dir, "claude", "2.1.290 (Claude Code)");
+  const cli = fakeCli(dir, "claude", "2.1.353 (Claude Code)");
   const best = utils._pickNewestValid([app, appLog, cli], "0.0.0", utils._versionSignatureFor("claude"));
   assert.equal(best.path, cli);
 });
@@ -573,7 +576,8 @@ test("Claude Code installed as an app bundle is a candidate, directly and via th
   fs.symlinkSync(path.relative(dir, exe), ver);
   const link = path.join(dir, "claude-link");
   fs.symlinkSync(ver, link);
-  assert.deepEqual(utils._collectPresentBinaries([link, ver, exe], "claude-not-on-path-xyz", false), [link, ver, exe]);
+  for (const name of [link, ver, exe]) assert.deepEqual(utils._collectPresentBinaries([name], "claude-not-on-path-xyz", false), [name]);
+  assert.deepEqual(utils._collectPresentBinaries([link, ver, exe], "claude-not-on-path-xyz", false), [link], "three names, one copy");
 });
 
 test("a plain-file Claude Code version (the older install layout) is still found and ranked", { skip: isWindows }, () => {
@@ -644,7 +648,7 @@ test("resolveCliBinary rejects a configured claude path that isn't the CLI (issu
   utils.clearBinaryDiscoveryCache();
   const dir = tmpDir();
   const app = fakeCli(dir, "claude-app", "2.19675.1");
-  const cli = fakeCli(dir, "claude", "2.1.290 (Claude Code)");
+  const cli = fakeCli(dir, "claude", "2.1.353 (Claude Code)");
   const orig = utils.binaryFinders.findClaudeBinary;
   utils.binaryFinders.findClaudeBinary = () => cli;
   try {

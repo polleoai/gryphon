@@ -150,7 +150,7 @@ function createProvider(pluginOrBag: FactoryPlugin | ProviderBag, cwd?: string, 
   // in, so selecting them must be intentional. An explicit kind whose
   // key/CLI is missing yields null from _buildProvider (the caller shows
   // setup guidance via explainUnavailable).
-  const kind = preference === "auto" ? _firstAvailableKind(settings, _cliPathResolver(plugin, options)) : preference;
+  const kind = preference === "auto" ? _firstAvailableKind(settings, _cliPathResolver(plugin, options, cwd)) : preference;
   if (!kind) return null;
   return _buildProvider(plugin, kind, cwd, options);
 }
@@ -167,7 +167,7 @@ function createProvider(pluginOrBag: FactoryPlugin | ProviderBag, cwd?: string, 
  *                             → find*Binary detection.
  * Returns a per-call memoised `(kind) => path | null`.
  */
-function _cliPathResolver(plugin: FactoryPlugin | null | undefined, options: FactoryOptions = {}): (kind: string) => string | null {
+function _cliPathResolver(plugin: FactoryPlugin | null | undefined, options: FactoryOptions = {}, cwd?: string): (kind: string) => string | null {
   const given = options && options.cliPaths && typeof options.cliPaths === "object" ? options.cliPaths : null;
   const memo: Record<string, string | null> = {};
   return (kind: string) => {
@@ -181,17 +181,19 @@ function _cliPathResolver(plugin: FactoryPlugin | null | undefined, options: Fac
       hostId: hostId ?? undefined,
       overrides: options.securityOverrides,
       detect: _detectFor,
+      unusable: utils.unusableBinaries,
+      vaultRoot: cwd, // a host without `app` still says where its chat runs
     });
     return (memo[kind] = r.path || null);
   };
 }
 
 /** Detection through this module's own utils (patchable in tests). */
-function _detectFor(kind: string): string | null {
-  if (kind === "claude-code") return _detectClaudeBinary();
-  if (kind === "codex-cli") return _detectCodexBinary();
-  if (kind === "gemini-cli") return _detectGeminiBinary();
-  if (kind === "antigravity-cli") return _detectAntigravityBinary();
+function _detectFor(kind: string, vaultRoot?: string | null): string | null {
+  if (kind === "claude-code") return _detectClaudeBinary(vaultRoot);
+  if (kind === "codex-cli") return _detectCodexBinary(vaultRoot);
+  if (kind === "gemini-cli") return _detectGeminiBinary(vaultRoot);
+  if (kind === "antigravity-cli") return _detectAntigravityBinary(vaultRoot);
   return null;
 }
 
@@ -227,7 +229,7 @@ function _buildProvider(
   options: FactoryOptions = {}, modelOverride?: string,
 ): LLMProvider | null {
   const settings: FactorySettings = plugin.settings || {};
-  const pathFor = _cliPathResolver(plugin, options);
+  const pathFor = _cliPathResolver(plugin, options, cwd);
   const apiKey = settings.anthropicApiKey || process.env.ANTHROPIC_API_KEY || "";
   const openaiKey = settings.openaiApiKey || process.env.OPENAI_API_KEY || "";
   const googleKey = settings.googleApiKey || process.env.GOOGLE_API_KEY || "";
@@ -408,22 +410,22 @@ function _createProviderFromBag(bag: ProviderBag): LLMProvider | null {
     return new GoogleProvider(opts.apiKey, cwd, opts) as LLMProvider;
   }
   if (kind === "claude-code") {
-    const claudePath = opts.claudePath || _detectClaudeBinary();
+    const claudePath = opts.claudePath || _detectClaudeBinary(cwd);
     if (!claudePath) return null;
     return new ClaudeCodeProvider(claudePath, cwd, opts as ConstructorParameters<typeof ClaudeCodeProvider>[2]) as LLMProvider;
   }
   if (kind === "codex-cli") {
-    const codexPath = opts.codexPath || _detectCodexBinary();
+    const codexPath = opts.codexPath || _detectCodexBinary(cwd);
     if (!codexPath) return null;
     return new CodexProvider(codexPath, cwd, opts) as LLMProvider;
   }
   if (kind === "gemini-cli") {
-    const geminiPath = opts.geminiPath || _detectGeminiBinary();
+    const geminiPath = opts.geminiPath || _detectGeminiBinary(cwd);
     if (!geminiPath) return null;
     return new GeminiCliProvider(geminiPath, cwd, opts) as LLMProvider;
   }
   if (kind === "antigravity-cli") {
-    const antigravityPath = opts.antigravityPath || _detectAntigravityBinary();
+    const antigravityPath = opts.antigravityPath || _detectAntigravityBinary(cwd);
     if (!antigravityPath) return null;
     return new AntigravityCliProvider(antigravityPath, cwd, opts) as LLMProvider;
   }
@@ -568,20 +570,20 @@ function _cliNotFoundMessage() {
 // The utils finders dispatch through utils.binaryFinders on every call, so a
 // test that substitutes a finder there takes effect here too. (The lookup
 // result itself is cached inside utils.)
-function _detectClaudeBinary() {
-  return utils.findClaudeBinary();
+function _detectClaudeBinary(vaultRoot?: string | null) {
+  return utils.findClaudeBinary(vaultRoot);
 }
 
-function _detectCodexBinary() {
-  return utils.findCodexBinary();
+function _detectCodexBinary(vaultRoot?: string | null) {
+  return utils.findCodexBinary(vaultRoot);
 }
 
-function _detectGeminiBinary() {
-  return utils.findGeminiBinary();
+function _detectGeminiBinary(vaultRoot?: string | null) {
+  return utils.findGeminiBinary(vaultRoot);
 }
 
-function _detectAntigravityBinary() {
-  return utils.findAntigravityBinary();
+function _detectAntigravityBinary(vaultRoot?: string | null) {
+  return utils.findAntigravityBinary(vaultRoot);
 }
 
 /**

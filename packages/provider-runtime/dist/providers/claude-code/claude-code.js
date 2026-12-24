@@ -163,10 +163,15 @@ class ClaudeCodeProvider {
             const resolved = (0, utils_1.resolveCliBinary)("claude-code", this.claudePath, undefined, { vaultRoot: this.cwd });
             if (!resolved.ok) {
                 this._lastSpawnError = new Error(resolved.error === "too-old"
-                    ? `Found ${resolved.detail}. Update the Claude CLI, or set a newer path in Settings → Gryphon → Claude CLI path.`
-                    : "Claude CLI not found. Install it, or set the full path in Settings → Gryphon → Claude CLI path.");
+                    ? (0, utils_1.claudeTooOldText)(resolved.detail)
+                    : resolved.error === "no-answer"
+                        ? `The Claude CLI at ${resolved.detail} didn't answer in time. Send your message again, or choose another one in Settings → Gryphon → Claude CLI path.`
+                        : "Claude CLI not found. Install it, or set the full path in Settings → Gryphon → Claude CLI path.");
                 return;
             }
+            const other = (0, utils_1.otherCopyNotice)("Claude CLI", resolved);
+            if (other)
+                this.hostAdapter.notify(other, { level: "warn", timeoutMs: 15000 });
             this.claudePath = resolved.path; // self-heal to the newest valid binary
         }
         // v0.5.12: NO `-p` / `--print`. That flag makes CC exit after a
@@ -195,10 +200,13 @@ class ClaudeCodeProvider {
         // composing the prompt after those checks lets us choose the right
         // guidance for the model based on the actual mode this spawn will
         // run in.
-        if (this.options.model)
-            args.push("--model", this.options.model);
-        if (this.options.effort)
-            args.push("--effort", this.options.effort);
+        const model = (0, utils_1.plainValue)(this.options.model), effort = (0, utils_1.plainValue)(this.options.effort);
+        if (model)
+            args.push("--model", model);
+        if (effort)
+            args.push("--effort", effort);
+        if ((this.options.model && !model) || (this.options.effort && !effort))
+            console.warn("[gryphon/cli] ignored a model or effort setting that isn't a plain name");
         if (this.options.permissionMode && this.options.permissionMode !== "default") {
             args.push("--permission-mode", this.options.permissionMode);
         }
@@ -273,7 +281,7 @@ class ClaudeCodeProvider {
         // is the Electron renderer and cannot execute a JS file — handing that
         // as a hook command silently fails.
         const plugin = this.options.plugin;
-        const hookNodePath = (0, utils_1.findNodeBinary)();
+        const hookNodePath = (0, utils_1.findNodeBinary)(this.cwd);
         // Issue #29: the host's security snapshot for this spawn
         // (options.security) decides protection, not the vault's data.json.
         const security = plugin ? (0, gryphon_protect_1.securityInputsOf)({ security: this.options.security, plugin }) : null;
@@ -310,26 +318,19 @@ class ClaudeCodeProvider {
             // plugin dir, so the narrower type is safe.
             const hookPlugin = plugin;
             try {
-                // Pre-flight: verify every hook script referenced in the
-                // settings JSON actually exists on disk. If any is missing,
-                // CC will silently fail to exec the hook at runtime (exit
-                // code != 0 from the spawn, which CC treats as "allow" by
-                // default), leaving the session unprotected without any
-                // user-visible signal. This has happened once in the wild
-                // (macOS: a `hooks` → `hooks 2` rename via iCloud sync
-                // broke every hook; no modal, no trace log, no error). Fail
-                // loudly at spawn time instead. Also covers the common
-                // `ipc-client.js` library the hook scripts require.
+                // Pre-flight: every check script has to be there and be Gryphon's own.
+                // A missing one would fail silently at runtime (CC treats a hook it
+                // can't exec as "allow"), as when iCloud renamed `hooks` to `hooks 2`;
+                // and the folder is part of the vault, so files that aren't this
+                // version's may be somebody else's program. What runs is the checked
+                // copy outside the vault.
                 const hookDir = path.join(hookPlugin.absolutePluginDir(), "hooks");
-                const missing = [];
-                for (const scriptName of Object.values(hook_settings_builder_1.HOOK_FILES)) {
-                    const p = path.join(hookDir, String(scriptName));
-                    if (!fs.existsSync(p))
-                        missing.push(p);
+                const own = (0, gryphon_protect_1.trustedCheckScripts)(hookPlugin.absolutePluginDir());
+                const missing = own.ok ? [] : own.missing;
+                if (!own.ok && missing.length === 0) {
+                    const why = (0, gryphon_protect_1.checkScriptsProblem)(hookPlugin.absolutePluginDir()) || own.reason;
+                    throw new Error(`${why[0].toUpperCase()}${why.slice(1)}.\n\nRunning with basic protection only until this is fixed.`);
                 }
-                const ipcHelper = path.join(hookDir, "common", "ipc-client.js");
-                if (!fs.existsSync(ipcHelper))
-                    missing.push(ipcHelper);
                 if (missing.length > 0) {
                     // If the hooks/ directory itself is gone, scan the parent for
                     // sibling directories whose names look like a cloud-sync
@@ -377,7 +378,7 @@ class ClaudeCodeProvider {
                 hookSocketPath = hookPlugin.ipcServer.socketPath();
                 const settings = {
                     ...(0, hook_settings_builder_1.buildHookSettings)({
-                        pluginDir: hookPlugin.absolutePluginDir(),
+                        pluginDir: own.dir, // ok, or we threw above
                         socketPath: hookSocketPath,
                         nodePath: hookNodePath, // enableHooks ⇒ hasNodeBinary
                     }),
@@ -394,7 +395,7 @@ class ClaudeCodeProvider {
                 // actionability — prior to this, "Claude Code mode provides no
                 // protection" presented as "no modal ever" with no indication
                 // where to look.
-                this.hostAdapter.notify(`Gryphon: advanced protections unavailable — plugin files are incomplete.\n\n${msg}`, { level: "error", timeoutMs: 20000 });
+                this.hostAdapter.notify(`Gryphon: advanced protections unavailable.\n\n${msg}`, { level: "error", timeoutMs: 20000 });
                 if (hookSettingsFile && fs.existsSync(hookSettingsFile)) {
                     try {
                         fs.unlinkSync(hookSettingsFile);
@@ -654,7 +655,7 @@ class ClaudeCodeProvider {
             console.error("[gryphon/cli] hook preflight:", JSON.stringify(hookPreflight));
             console.error("[gryphon/cli] launch scope:", JSON.stringify(scope.summary));
         }
-        const spawnEnv = { ...process.env, PATH: (0, utils_1.buildEnhancedPath)() };
+        const spawnEnv = (0, utils_1.cliEnv)();
         if (hookSocketPath) {
             spawnEnv.GRYPHON_PERMISSION_SOCKET = hookSocketPath;
         }
@@ -694,7 +695,9 @@ class ClaudeCodeProvider {
         let spawnCommand = this.claudePath;
         let spawnArgs = args;
         if (gryphon_protect_1.winSpawn.isWindowsShim(this.claudePath)) {
-            const wrapped = gryphon_protect_1.winSpawn.wrapForCmdShim(this.claudePath, args);
+            // Every double quote costs six characters of the 8,191 a line may have.
+            const own = args.indexOf("--append-system-prompt") + 1;
+            const wrapped = gryphon_protect_1.winSpawn.wrapForCmdShim(this.claudePath, args.map((a, i) => (own && i === own ? a.replace(/"/g, "'") : a)));
             spawnCommand = wrapped.command;
             spawnArgs = wrapped.args;
             Object.assign(spawnOpts, wrapped.options);

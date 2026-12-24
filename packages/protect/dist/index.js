@@ -38,7 +38,7 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ensureStoreGuardScript = exports.codexTrustOnlyOverlay = exports.patchTargets = exports.approvalsStoreVerdict = exports.CliPathRejectedError = exports.setMachineCliPath = exports.resolveCliPath = exports.EXECUTABLE_KEYS = exports.securityInputsOf = exports.effectiveSecuritySettings = exports.isWeakening = exports.dismissVaultSecuritySuggestion = exports.setMachineSecuritySetting = exports.readMachineSecuritySettings = exports.resolveSecurityScope = exports.SecurityScopeUnavailableError = exports.WEAKENING_KEYS = exports.setPermissionModalUi = exports.setActiveProviderKindResolver = exports.checkPermission = exports.resolveActivePatterns = exports.PathOutsideVaultError = exports.resolveVaultPath = exports.buildApprovalsStoreDenyGlobs = exports.buildDisallowedTools = exports.sweepGryphonOrphans = exports.ProvenanceStore = exports.defaultSocketPath = exports.PermissionIPCServer = exports.buildDenyReason = exports.normalizeToolName = exports.classify = exports.storeGuard = exports.securitySettings = exports.mcpApprovals = exports.constants = exports.permissionGate = exports.pathUtils = exports.hookAdapters = exports.untrustedFraming = exports.injectionPatterns = exports.systemPromptHints = exports.ccDisallowTranslator = exports.hookDispatcher = exports.winSpawn = exports.tmpfileSweeper = exports.provenanceStore = exports.permissionIpcServer = exports.denyCopy = exports.attackDetector = void 0;
-exports.PROTECTED_CATEGORIES = exports.DEFAULT_PROTECTED_COMMANDS = exports.DEFAULT_PROTECTED_PATHS = exports.onSecurityStoreTamper = exports.checkSecurityStoreTamper = exports.snapshotSecurityStore = void 0;
+exports.PROTECTED_CATEGORIES = exports.DEFAULT_PROTECTED_COMMANDS = exports.DEFAULT_PROTECTED_PATHS = exports.onSecurityStoreTamper = exports.checkSecurityStoreTamper = exports.snapshotSecurityStore = exports.trustedCheckScripts = exports.checkScriptsState = exports.checkScriptsProblem = void 0;
 exports.createProtectionContext = createProtectionContext;
 // Public API for @polleoai/gryphon-protect.
 //
@@ -184,6 +184,10 @@ exports.approvalsStoreVerdict = mcpApprovals.approvalsStoreVerdict;
 // R3-1: a CODEX_HOME that only marks the vault untrusted (hooks down).
 exports.codexTrustOnlyOverlay = codex_cli_1.buildTrustOnlyOverlay;
 exports.ensureStoreGuardScript = storeGuard.ensureStoreGuardScript;
+var check_scripts_1 = require("./check-scripts");
+Object.defineProperty(exports, "checkScriptsProblem", { enumerable: true, get: function () { return check_scripts_1.checkScriptsProblem; } });
+Object.defineProperty(exports, "checkScriptsState", { enumerable: true, get: function () { return check_scripts_1.checkScriptsState; } });
+Object.defineProperty(exports, "trustedCheckScripts", { enumerable: true, get: function () { return check_scripts_1.trustedCheckScripts; } });
 exports.snapshotSecurityStore = securitySettings.snapshotSecurityStore;
 exports.checkSecurityStoreTamper = securitySettings.checkSecurityStoreTamper;
 exports.onSecurityStoreTamper = securitySettings.onSecurityStoreTamper;
@@ -208,8 +212,9 @@ function createProtectionContext({ plugin, settings, config, hostAdapter, onDeci
     return {
         prepareSpawn({ kind, cwd, providerOptions = {} }) {
             // Delegate to the existing hook-dispatcher entry. Its signature
-            // expects `{ kind, plugin, options }` — `cwd` rides inside options.
-            const merged = { ...providerOptions, cwd, ...(security ? { security } : {}) };
+            // expects `{ kind, plugin, options }` — `cwd` rides inside options, also as
+            // `projectDir`: the folder that isn't trusted and that no program is taken from.
+            const merged = { ...(cwd ? { projectDir: cwd } : {}), ...providerOptions, cwd, ...(security ? { security } : {}) };
             return hookDispatcher.prepareSpawn({
                 kind,
                 plugin: plugin,

@@ -8,7 +8,7 @@
  *
  * The OpenAI Chat Completions API is stateless, so this provider keeps the
  * full message history client-side and replays it on every turn. Streaming
- * uses `client.chat.completions.stream(...)` which emits `content` deltas
+ * uses responses-stream.ts (OpenAI's Responses API), which emits `content` deltas
  * with cumulative snapshots — the provider forwards each snapshot through
  * onMessage(text, "replace").
  *
@@ -28,9 +28,9 @@
  * cached_input rate (#59).
  */
 import type OpenAIClient from "openai";
+import type { ModelStream } from "./responses-stream";
 declare const resolveModel: typeof import("@polleoai/gryphon-provider-config/dist/pricing/openai").resolveModel, DEFAULT_MODEL: string;
 type ChatMessageParam = OpenAIClient.Chat.Completions.ChatCompletionMessageParam;
-type OpenAIChatStream = ReturnType<OpenAIClient["chat"]["completions"]["stream"]>;
 interface OpenAIHistoryMessage {
     role: string;
     content: unknown;
@@ -77,7 +77,7 @@ declare class OpenAIProvider {
     contextTokens: number;
     cumulativeCost: number;
     startTime: number;
-    activeStream: OpenAIChatStream | null;
+    activeStream: ModelStream | null;
     pending: boolean;
     destroyed: boolean;
     onMessage: ((text: string, type: string) => void) | null;
@@ -109,7 +109,7 @@ declare class OpenAIProvider {
     _formatError(err: unknown): string;
 }
 /**
- * Validate an API key by making a trivial chat.completions call.
+ * Validate an API key by listing the models it may use.
  * Used by the "Test key" button in settings.
  */
 declare function testApiKey(apiKey: string | null | undefined): Promise<{

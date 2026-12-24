@@ -26,6 +26,7 @@ exports.MAX_ITERATIONS = void 0;
 exports.runOpenAIToolLoop = runOpenAIToolLoop;
 exports.serializeToolResultContent = serializeToolResultContent;
 const tool_schema_translator_1 = require("./tool-schema-translator");
+const responses_stream_1 = require("./responses-stream");
 const tool_registry_1 = require("../anthropic-api/tools/tool-registry");
 const budget_error_1 = require("../../budget-error");
 const budget_guard_1 = require("../../budget-guard");
@@ -34,7 +35,7 @@ exports.MAX_ITERATIONS = MAX_ITERATIONS;
 async function runOpenAIToolLoop({ client, model, systemPrompt, history, ctx, callbacks, }) {
     // ctx.responseFormat is set by the provider when the caller passes
     // { structuredOutput: { name, schema } }. It is injected into every
-    // chat.completions call in this loop so the vendor enforces the schema
+    // request in this loop so the vendor enforces the schema
     // grammar-side. It is NOT passed alongside tools — the structured-output
     // path is mutually exclusive with tool dispatch for the purposes of this
     // feature (a structuredOutput send is a single-shot request, not an
@@ -78,7 +79,10 @@ async function runOpenAIToolLoop({ client, model, systemPrompt, history, ctx, ca
     let priorTurnText = "";
     let finalMessage = null;
     let iterations = 0;
+    const stopped = () => { if (ctx && ctx.stopped && ctx.stopped())
+        throw new Error("Request was aborted."); };
     while (iterations < MAX_ITERATIONS) {
+        stopped(); // Stop may have come while a tool ran
         iterations++;
         // Build the messages array sent to OpenAI: prepend the system prompt
         // each turn (it lives outside `history`, which holds only user/assistant/tool turns).
@@ -98,7 +102,7 @@ async function runOpenAIToolLoop({ client, model, systemPrompt, history, ctx, ca
         if (ctx && ctx.responseFormat) {
             streamParams.response_format = ctx.responseFormat;
         }
-        const stream = client.chat.completions.stream(streamParams);
+        const stream = (0, responses_stream_1.streamModel)(client, streamParams);
         if (callbacks.onStream)
             callbacks.onStream(stream);
         // OpenAI's `content` event delivers (delta, snapshot) — we forward
@@ -185,6 +189,7 @@ async function runOpenAIToolLoop({ client, model, systemPrompt, history, ctx, ca
         if (Array.isArray(message.tool_calls) && message.tool_calls.length > 0) {
             assistantTurn.tool_calls = message.tool_calls;
         }
+        (0, responses_stream_1.keepItems)(message, assistantTurn);
         history.push(assistantTurn);
         // Stop reasons: "stop" (normal end), "length" (max_tokens), "tool_calls"
         if (choice.finish_reason !== "tool_calls") {
@@ -230,8 +235,10 @@ async function runOpenAIToolLoop({ client, model, systemPrompt, history, ctx, ca
                 history.push({ role: "tool", tool_call_id: call.id, content: serializeToolResultContent((0, tool_registry_1.refuseUnofferedTool)(String(name))) });
                 continue;
             }
+            stopped();
             if (callbacks.onTool)
                 callbacks.onTool(name);
+            stopped();
             const result = await (0, tool_registry_1.executeTool)(name, input, ctx);
             // Translate Anthropic-shape tool_result content (array of {type, text})
             // into the single string OpenAI expects on `role: "tool"` messages.

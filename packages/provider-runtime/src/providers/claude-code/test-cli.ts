@@ -32,7 +32,7 @@ const clearTimeoutFn = clearTimeout;
 import { spawn } from "child_process";
 import type { SpawnOptionsWithStdioTuple, StdioNull, StdioPipe } from "child_process";
 import * as os from "os";
-import { buildEnhancedPath } from "../../utils";
+import { cliEnv } from "../../utils";
 import { killProcessTree } from "../../subprocess-registry";
 
 const _LIVENESS_TIMEOUT_MS = 45000;   // CC cold start is slower than the others
@@ -62,7 +62,7 @@ function testCli(claudePath: unknown, { timeoutMs = _LIVENESS_TIMEOUT_MS }: { ti
     const isWindowsShim =
       process.platform === "win32" && /\.(cmd|bat)$/i.test(claudePath);
     const opts: SpawnOptionsWithStdioTuple<StdioNull, StdioPipe, StdioPipe> = {
-      env: { ...process.env, PATH: buildEnhancedPath() },
+      env: cliEnv(),
       // Never Obsidian's own cwd: launched from a shell that can be a vault
       // or project dir, and --print skips Claude Code's workspace-trust check,
       // so that dir's .claude/settings hooks and .mcp.json would run (#27).

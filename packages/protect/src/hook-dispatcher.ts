@@ -43,15 +43,13 @@
  *                      claude-code keeps its permissions.deny globs instead.
  */
 
-import * as path from "path";
-import * as fs from "fs";
 import { getAdapter, listSupportedKinds } from "./hook-adapters";
 import { ensureStoreGuardScript } from "./store-guard";
+import { checkScriptsProblem, checkScriptsState, trustedCheckScripts } from "./check-scripts";
 import { approvalsDir } from "./mcp-approvals";
 
 import * as runtimeUtils from "@polleoai/gryphon-provider-runtime/utils";
 import { securityInputsOf } from "./security-settings-store";
-import { HOOK_FILES } from "@polleoai/gryphon-provider-runtime/providers/claude-code/hook-settings-builder";
 
 // What an adapter's buildSpawnExtras returns.
 interface SpawnExtras {
@@ -84,9 +82,9 @@ function _protectedModeOn(plugin: Record<string, unknown> | null | undefined, se
  * "store-guard-only": node + a verified store-guard script, and nothing
  * else — `ipcServer` and `absolutePluginDir` are not consulted.
  */
-function _preflight(plugin: Record<string, unknown> | null | undefined, security?: Record<string, unknown> | null) {
+function _preflight(plugin: Record<string, unknown> | null | undefined, security?: Record<string, unknown> | null, vaultRoot?: string) {
   const protectedModeOn = _protectedModeOn(plugin, security);
-  const nodePath = runtimeUtils.findNodeBinary();
+  const nodePath = runtimeUtils.findNodeBinary(vaultRoot); // it runs the checks: never one that lies in the vault
   const hasNodeBinary = !!nodePath;
 
   if (!protectedModeOn) {
@@ -191,7 +189,8 @@ function _plainCause(reason: string): string {
   const refusal = launcherRefusalText(reason);
   if (refusal) return refusal.cause;
   if (/ipc server/i.test(reason)) return "Gryphon's approval service isn't running";
-  if (/plugin dir|hook scripts missing/i.test(reason)) return "some of Gryphon's files are missing";
+  if (/aren't Gryphon's own/i.test(reason)) return "the check files in its plugin folder aren't this version's";
+  if (/plugin dir|hook scripts/i.test(reason)) return "some of Gryphon's files are missing";
   if (/node binary/i.test(reason)) return "Node.js wasn't found on this computer";
   return "Gryphon couldn't set its checks up";
 }
@@ -200,7 +199,8 @@ function _plainCause(reason: string): string {
 function _restoreHint(reason: string): string {
   const refusal = launcherRefusalText(reason);
   if (refusal) return refusal.fix;
-  if (/plugin dir|hook scripts missing/i.test(reason)) return "Reinstall or update Gryphon to restore them — a sync tool may have renamed its files.";
+  if (/aren't Gryphon's own/i.test(reason)) return "Delete the `hooks` folder in Gryphon's plugin folder if you don't know where it comes from; if you built Gryphon yourself, build it again.";
+  if (/plugin dir|hook scripts/i.test(reason)) return "Reinstall or update Gryphon to restore them — a sync tool may have renamed its files.";
   if (/node binary/i.test(reason)) return "Install Node.js (or add it to your PATH) and restart Obsidian to restore them.";
   return "Restart Obsidian to restore the checks.";
 }
@@ -211,8 +211,13 @@ function checkFilesMissing(plugin: unknown): boolean {
   if (typeof dir !== "function") return false; // an app of its own: nothing to say about its files
   try {
     const at = dir.call(plugin);
-    return typeof at !== "string" || !at || _verifyHookScripts(at).length > 0;
+    return typeof at !== "string" || !at || !checkScriptsState(at).ok;
   } catch { return true; }
+}
+
+/** What is wrong with the check's files, in the user's words. */
+function _filesProblem(plugin: unknown): string {
+  try { return checkScriptsProblem((plugin as { absolutePluginDir: () => string }).absolutePluginDir()) || "this install of Gryphon is missing it"; } catch { return "this install of Gryphon is missing it"; }
 }
 
 /** Codex in Plan runs in its own read-only sandbox, set on every message. */
@@ -247,7 +252,7 @@ function refusalWithoutCheck(kind: string, extras: { ok?: boolean; mode?: string
   const repair = checkFilesMissing(plugin) ? ""
     : /ipc server/i.test(reason) && !(plugin as { ipcServer?: unknown } | null | undefined)?.ipcServer ? ""
     : ` ${_restoreHint(reason)}`;
-  const cause = checkFilesMissing(plugin) ? "this install of Gryphon is missing it" : _plainCause(reason);
+  const cause = checkFilesMissing(plugin) ? _filesProblem(plugin) : _plainCause(reason);
   return `Gryphon won't start ${_cliLabel(kind)}: Protected Mode is on, but Gryphon's check can't run (${cause}), so ` +
     `${_cliLabel(kind)} could change files and run commands without asking. Use Plan, where Codex can only read, or another assistant.${repair}`;
 }
@@ -285,26 +290,6 @@ function _storeGuardExtras(kind: string, adapter: HookAdapter, nodePath: string 
   }
   if (!extras) return { ok: false, reason: `adapter "${kind}" couldn't install the store-guard hook${_refusalOf(adapter)}` };
   return { ok: true, extras, scriptPath: sg.path };
-}
-
-/**
- * Verify every hook script the adapter will reference actually exists
- * on disk. Returns a list of missing files; empty list = all good.
- *
- * Catches the cloud-sync conflict-rename case (iCloud/OneDrive/Dropbox/
- * Syncthing renaming the `hooks/` folder to `hooks 2/` on conflict) at
- * pre-flight rather than at first hook fire.
- */
-function _verifyHookScripts(pluginDir: string): string[] {
-  const hookDir = path.join(pluginDir, "hooks");
-  const missing: string[] = [];
-  for (const scriptName of Object.values(HOOK_FILES)) {
-    const p = path.join(hookDir, String(scriptName));
-    if (!fs.existsSync(p)) missing.push(p);
-  }
-  const ipcHelper = path.join(hookDir, "common", "ipc-client.js");
-  if (!fs.existsSync(ipcHelper)) missing.push(ipcHelper);
-  return missing;
 }
 
 /**
@@ -346,7 +331,7 @@ function prepareSpawn({ kind, plugin, options = {} }: { kind: string; plugin: Re
     return { ...empty, degradationReason: "protectedMode is off", details: { protectedModeOn: false }, mode: null };
   }
 
-  const pf = _preflight(plugin, security);
+  const pf = _preflight(plugin, security, typeof options.projectDir === "string" ? options.projectDir : undefined);
   // R43-7: Protected Mode on but the full checks can't run (checker not
   // listening, plugin dir/scripts missing, adapter failure) — a CLI other
   // than claude-code keeps at least the store guard, and the user is told.
@@ -405,17 +390,15 @@ function prepareSpawn({ kind, plugin, options = {} }: { kind: string; plugin: Re
   }
 
   const pluginDir = (plugin as Record<string, unknown> & { absolutePluginDir: () => string }).absolutePluginDir();
-  const missing = _verifyHookScripts(pluginDir);
-  if (missing.length > 0) {
-    return fullFallback("hook scripts missing on disk", pf.details, { missing });
-  }
+  const own = trustedCheckScripts(pluginDir);
+  if (!own.ok) return fullFallback(own.reason, pf.details, { missing: [...own.missing, ...own.changed] });
 
   const ipcSocketPath = ((plugin as Record<string, unknown> & { ipcServer: { socketPath: () => string } }).ipcServer).socketPath();
 
   let extras;
   try {
     extras = adapter.buildSpawnExtras({
-      pluginDir,
+      pluginDir: own.dir, // the checked copy, never the vault's files
       ipcSocketPath,
       nodePath: pf.nodePath,
       options,
@@ -490,5 +473,4 @@ export {
   checkFilesMissing,
   preparePermissionsFallback,
   _preflight, // exported for tests
-  _verifyHookScripts, // exported for tests
 };

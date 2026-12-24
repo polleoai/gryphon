@@ -287,6 +287,14 @@ function renderCliPathRow(host: SettingsHost, panelEl: HTMLElement, opts: CliPat
       cliStatusPill.addClass("is-warn");
       cliStatusPill.setText("⚠ Not saved");
       attachHoverTooltip(cliStatusPill, rejectedText);
+    } else if (r.path && r.unavailable === "too-old") {
+      cliStatusPill.addClass("is-warn");
+      cliStatusPill.setText("⚠ Too old");
+      attachHoverTooltip(cliStatusPill, `${cliLabel} at ${runtime.displayPath(r.path)} is too old: older versions can run programs from a folder you open.\n\nRun \`claude update\`, then choose Re-detect.`);
+    } else if (r.path && r.unavailable === "no-answer") {
+      cliStatusPill.addClass("is-warn");
+      cliStatusPill.setText("⚠ Didn't answer");
+      attachHoverTooltip(cliStatusPill, `${cliLabel} is installed but didn't answer in time:\n${runtime.displayPath(r.path)}\n\nChoose Re-detect to ask again.`);
     } else if (r.path) {
       cliStatusPill.addClass("is-ok");
       const shown = runtime.displayPath(r.path);
@@ -314,7 +322,8 @@ function renderCliPathRow(host: SettingsHost, panelEl: HTMLElement, opts: CliPat
 
   cliSetting
     .addText((text) => {
-      const detected = runtime[findKey]();
+      const adapter = host.app?.vault?.adapter as { getBasePath?: () => string } | undefined;
+      const detected = runtime[findKey](adapter?.getBasePath?.()); // never one that lies in this vault
       const eff = securityUi.effectiveSecurityFor(host, secOpts);
       return text
         .setPlaceholder(detected ? runtime.displayPath(detected) : defaultPlaceholder)

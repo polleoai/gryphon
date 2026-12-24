@@ -8,7 +8,7 @@
  *
  * The OpenAI Chat Completions API is stateless, so this provider keeps the
  * full message history client-side and replays it on every turn. Streaming
- * uses `client.chat.completions.stream(...)` which emits `content` deltas
+ * uses responses-stream.ts (OpenAI's Responses API), which emits `content` deltas
  * with cumulative snapshots — the provider forwards each snapshot through
  * onMessage(text, "replace").
  *
@@ -30,6 +30,7 @@
 
 import type OpenAIClient from "openai";
 import { runOpenAIToolLoop } from "./tool-loop";
+import type { ModelStream } from "./responses-stream";
 import { pricing } from "@polleoai/gryphon-provider-config";
 import { HeadlessHostAdapter } from "../../host-adapter";
 import { GRYPHON_SDK_COMPOUND_REQUEST_RULE } from "@polleoai/gryphon-protect";
@@ -52,7 +53,6 @@ const { resolveModel, coerceToVendorModel, computeCost, DEFAULT_MODEL } = pricin
 type ChatMessageParam = OpenAIClient.Chat.Completions.ChatCompletionMessageParam;
 type OpenAIToolLoopArgs = Parameters<typeof runOpenAIToolLoop>[0];
 type OpenAIToolLoopContext = OpenAIToolLoopArgs["ctx"];
-type OpenAIChatStream = ReturnType<OpenAIClient["chat"]["completions"]["stream"]>;
 
 // Loose shape of a persisted/seeded history entry (cloned field by field).
 interface OpenAIHistoryMessage {
@@ -146,7 +146,7 @@ class OpenAIProvider {
   declare contextTokens: number;
   declare cumulativeCost: number;
   declare startTime: number;
-  declare activeStream: OpenAIChatStream | null;
+  declare activeStream: ModelStream | null;
   declare pending: boolean;
   declare destroyed: boolean;
   declare onMessage: ((text: string, type: string) => void) | null;
@@ -279,6 +279,7 @@ class OpenAIProvider {
       plugin: this.options.plugin || null,
       // Issue #29: the host's security snapshot for this send.
       security: this.options.security || null,
+      stopped: () => this.destroyed,
     };
 
     // L6 structured output: if caller passes { structuredOutput: { name, schema } },
@@ -326,7 +327,7 @@ class OpenAIProvider {
           onError: (text: string) => {
             if (this.onError) this.onError(text);
           },
-          onStream: (stream: OpenAIChatStream) => {
+          onStream: (stream: ModelStream) => {
             this.activeStream = stream;
           },
         },
@@ -367,7 +368,9 @@ class OpenAIProvider {
       const peak = peakUsage || totalUsage;
       this.contextTokens = (peak && peak.prompt_tokens) || 0;
 
-      const rawText = turnText || (finalMessage && finalMessage.content) || "";
+      // A structured answer is the final message alone; a comment may come before it.
+      const finalText = (finalMessage && finalMessage.content) || "";
+      const rawText = ctx.responseFormat ? finalText || turnText : turnText || finalText;
       const result: OpenAITurnResult = {
         text: rawText,
         cost: turnCost,
@@ -457,7 +460,7 @@ function cloneOpenAIMessage(m: OpenAIHistoryMessage): ChatMessageParam {
 }
 
 /**
- * Validate an API key by making a trivial chat.completions call.
+ * Validate an API key by listing the models it may use.
  * Used by the "Test key" button in settings.
  */
 async function testApiKey(apiKey: string | null | undefined) {
@@ -466,11 +469,8 @@ async function testApiKey(apiKey: string | null | undefined) {
   try {
     OpenAI = await loadSdk();
     const client = new OpenAI({ apiKey, dangerouslyAllowBrowser: true });
-    await client.chat.completions.create({
-      model: "gpt-4o-mini",
-      max_completion_tokens: 4,
-      messages: [{ role: "user", content: "hi" }],
-    });
+    // Free, and names no model: a retired one would make a good key look bad.
+    await client.models.list();
     return { ok: true, message: "Key works" };
   } catch (err) {
     const e = err as ErrorLike;
@@ -480,6 +480,8 @@ async function testApiKey(apiKey: string | null | undefined) {
     if (looksLikeAuth) {
       return { ok: false, message: "Invalid API key" };
     }
+    // A key with limited rights may not list models and still be good for chats.
+    if (e && e.status === 403) return { ok: true, message: "OpenAI accepts this key, but its rights are limited" };
     if (e && e.status) {
       return { ok: false, message: `API error (${e.status}): ${(err as Error).message}` };
     }

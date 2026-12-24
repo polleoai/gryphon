@@ -133,7 +133,8 @@ function _runCommand(command: string, cwd: string, timeoutMs: number): Promise<T
     const proc = spawn(command, [], {
       cwd,
       shell: true,
-      env: process.env,
+      // Windows: the program the user approved, not one of that name in the vault.
+      env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" },
     });
 
     const timer = setTimeoutFn(() => {

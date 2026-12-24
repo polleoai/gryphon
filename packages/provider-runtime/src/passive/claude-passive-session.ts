@@ -33,7 +33,7 @@ import type {
   AnthropicMessage, ContentBlock, PassiveSessionConfig, PassiveUsage, SendRequest, SendResponse,
 } from "./types";
 
-import { buildEnhancedPath, findClaudeBinary } from "../utils";
+import { claudeTooOldText, cliEnv, findClaudeBinary, resolveCliBinary } from "../utils";
 
 const NS_PREFIX = `mcp__${MCP_SERVER_NAME}__`;
 
@@ -161,7 +161,8 @@ class ClaudePassiveSession {
 
   constructor(config: PassiveSessionInit) {
     this.config = config;
-    this.claudePath = config.claudePath || findClaudeBinary() || "claude";
+    this.claudePath = "";
+    this._findClaude();
     this._spawnOverride = config._spawnOverride || null;
     this._mcpConfigPath = config._mcpConfigPath || null;
     this._allowedTools = config._allowedTools || null;
@@ -212,12 +213,29 @@ class ClaudePassiveSession {
     return out;
   }
 
+  /** Looks again as long as nothing was found: a first answer can be slow. */
+  _findClaude(): void {
+    if (!this.claudePath) this.claudePath = this.config.claudePath || findClaudeBinary(this.config.cwd) || "";
+  }
+
   _spawn(): void {
+    this._findClaude();
+    // Never just "claude", and never an app's own path unchecked: the system would take
+    // whatever program has that name, and an old Claude Code runs programs from the folder.
+    if (!this._spawnOverride) {
+      const r = resolveCliBinary("claude-code", this.claudePath || undefined, undefined, { vaultRoot: this.config.cwd });
+      if (!r.ok) {
+        throw new Error(r.error === "too-old" ? claudeTooOldText(r.detail)
+          : r.error === "no-answer" ? `The Claude CLI at ${r.detail} didn't answer in time. Try again.`
+          : "Claude CLI not found. Install it, or set the full path in Settings → Gryphon → Claude CLI path.");
+      }
+      this.claudePath = r.path;
+    }
     const opts: { mcpConfigPath?: string; allowedTools?: string[] } = {};
     if (this._mcpConfigPath) opts.mcpConfigPath = this._mcpConfigPath;
     if (this._allowedTools && this._allowedTools.length > 0) opts.allowedTools = this._allowedTools;
     const args = buildPassiveArgs(this.config, opts);
-    const spawnOpts: PassiveSpawnOptions = { cwd: this.config.cwd, env: { ...process.env, PATH: buildEnhancedPath() }, stdio: ["pipe", "pipe", "pipe"] };
+    const spawnOpts: PassiveSpawnOptions = { cwd: this.config.cwd, env: cliEnv(), stdio: ["pipe", "pipe", "pipe"] };
     const proc = this._spawnOverride
       ? this._spawnOverride(args, spawnOpts)
       // stdio is all "pipe", so stdin/stdout/stderr are non-null.

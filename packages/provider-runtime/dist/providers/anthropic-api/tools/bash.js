@@ -103,7 +103,8 @@ function _runCommand(command, cwd, timeoutMs) {
         const proc = (0, child_process_1.spawn)(command, [], {
             cwd,
             shell: true,
-            env: process.env,
+            // Windows: the program the user approved, not one of that name in the vault.
+            env: { ...process.env, NoDefaultCurrentDirectoryInExePath: "1" },
         });
         const timer = setTimeoutFn(() => {
             killed = true;

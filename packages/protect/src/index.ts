@@ -158,6 +158,7 @@ export { patchTargets };
 // R3-1: a CODEX_HOME that only marks the vault untrusted (hooks down).
 export const codexTrustOnlyOverlay = buildTrustOnlyOverlay;
 export const ensureStoreGuardScript = storeGuard.ensureStoreGuardScript;
+export { checkScriptsProblem, checkScriptsState, trustedCheckScripts } from "./check-scripts";
 export const snapshotSecurityStore = securitySettings.snapshotSecurityStore;
 export const checkSecurityStoreTamper = securitySettings.checkSecurityStoreTamper;
 export const onSecurityStoreTamper = securitySettings.onSecurityStoreTamper;
@@ -265,8 +266,9 @@ function createProtectionContext({
   return {
     prepareSpawn({ kind, cwd, providerOptions = {} }: { kind: string; cwd?: string; providerOptions?: Record<string, unknown> }) {
       // Delegate to the existing hook-dispatcher entry. Its signature
-      // expects `{ kind, plugin, options }` — `cwd` rides inside options.
-      const merged = { ...providerOptions, cwd, ...(security ? { security } : {}) };
+      // expects `{ kind, plugin, options }` — `cwd` rides inside options, also as
+      // `projectDir`: the folder that isn't trusted and that no program is taken from.
+      const merged = { ...(cwd ? { projectDir: cwd } : {}), ...providerOptions, cwd, ...(security ? { security } : {}) };
       return hookDispatcher.prepareSpawn({
         kind,
         plugin: plugin as Record<string, unknown> | null | undefined,

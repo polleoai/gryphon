@@ -35,7 +35,7 @@ const clearTimeoutFn = clearTimeout;
 import { spawn } from "child_process";
 import type { SpawnOptionsWithStdioTuple, StdioNull, StdioPipe } from "child_process";
 import * as os from "os";
-import { buildEnhancedPath } from "../../utils";
+import { cliEnv } from "../../utils";
 import { killProcessTree } from "../../subprocess-registry";
 
 const _LIVENESS_TIMEOUT_MS = 30000;
@@ -65,7 +65,7 @@ function testCli(codexPath: unknown, { timeoutMs = _LIVENESS_TIMEOUT_MS }: { tim
       process.platform === "win32" &&
       /\.(cmd|bat)$/i.test(codexPath);
     const opts: SpawnOptionsWithStdioTuple<StdioNull, StdioPipe, StdioPipe> = {
-      env: { ...process.env, PATH: buildEnhancedPath() },
+      env: cliEnv(),
       // Close stdin so a CLI that misinterprets missing flags as
       // "wait for interactive input" fails fast instead of hanging.
       stdio: ["ignore", "pipe", "pipe"],

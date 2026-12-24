@@ -11,31 +11,21 @@
  * escape hatch for a "re-detect" button or a settings-reload flow.
  */
 declare function clearBinaryDiscoveryCache(): void;
+/** Ask silent programs and a silent login shell again. */
+declare function _forgetSilence(): void;
 declare function parseVersion(raw: unknown): number[] | null;
 declare function compareVersions(a: number[], b: number[]): number;
-/**
- * How long `<bin> --version` may take before we give up on it.
- *
- * This is not a cosmetic budget: probeVersion DISCARDS any candidate whose
- * version it cannot read, so a probe that times out is indistinguishable from
- * "not installed" and the CLI shows as undetected while sitting on disk.
- *
- * A flat 1500ms suited `claude` and `codex`, which ship small JS shims. It
- * does not suit `agy`: a ~179MB Go binary whose cold-cache start was measured
- * at **3071ms** on the Debian VM right after boot (379/436ms once warm), and
- * 263ms on a fast Mac with a warm cache — which is why host testing never saw
- * it. The failure lands on exactly the users least able to diagnose it: slow
- * disks, network volumes, first launch after a reboot.
- *
- * Scaling by file size rather than by CLI name means the next large binary is
- * covered without anyone remembering to add it to a list.
- *
- * Caveat: on Windows a candidate may be a small `.cmd` shim that launches a
- * large `.exe`, in which case the shim's size understates the real cost. That
- * is not the case for `agy` (the installer registers `agy.exe` directly), but
- * a future shim-based CLI would need naming rather than sizing.
- */
 declare function _versionProbeTimeoutFor(binPath: string): number;
+/**
+ * Installed programs of this name that aren't used, and why: one didn't answer in time,
+ * one is below the minimum version. None inside the vault.
+ */
+declare function unusableBinaries(binName: string, vaultRoot?: string | null): Array<{
+    path: string;
+    why: "no-answer" | "too-old";
+}>;
+/** A version somebody asked for earlier; never runs anything. */
+declare function knownVersion(binPath: string): number[] | null;
 declare function _versionSignatureFor(binName: string): RegExp | undefined;
 declare function probeVersion(binPath: string, run?: (p: string) => string, signature?: RegExp): number[] | null;
 declare function _pickNewestValid(present: string[], minVersion: string, signature?: RegExp): {
@@ -58,8 +48,8 @@ declare function _pickNewestValid(present: string[], minVersion: string, signatu
  * Cached after the first call. Use `clearBinaryDiscoveryCache()` to
  * force a fresh probe (e.g. from a "re-detect" settings button).
  */
-declare function _findClaudeBinaryCached(): string | null;
-declare function _collectPresentBinaries(candidates: (string | undefined)[], binName: string, isWindows: boolean): string[];
+declare function _findClaudeBinaryCached(vaultRoot?: string | null): string | null;
+declare function _collectPresentBinaries(candidates: (string | undefined)[], binName: string, isWindows: boolean, vaultRoot?: string | null): string[];
 /**
  * Locate a real `node` binary for hook scripts to run under. In Obsidian,
  * `process.execPath` is the Electron renderer binary, which cannot execute
@@ -67,7 +57,7 @@ declare function _collectPresentBinaries(candidates: (string | undefined)[], bin
  * silently fails. We probe common Node install locations, fall back to
  * PATH, and finally try the user's login shell.
  */
-declare function _findNodeBinaryCached(): string | null;
+declare function _findNodeBinaryCached(vaultRoot?: string | null): string | null;
 declare function _findViaLoginShell(binName: string, runner?: (shell: string, args: string[]) => string): string | null;
 /**
  * Locate the OpenAI Codex CLI. Same search pattern as findClaudeBinary,
@@ -77,12 +67,12 @@ declare function _findViaLoginShell(binName: string, runner?: (shell: string, ar
  *
  * Returns absolute path or null. Cached.
  */
-declare function _findCodexBinaryCached(): string | null;
+declare function _findCodexBinaryCached(vaultRoot?: string | null): string | null;
 /**
  * Locate the Google Gemini CLI. Search pattern matches findClaudeBinary.
  * Returns absolute path or null. Cached.
  */
-declare function _findGeminiBinaryCached(): string | null;
+declare function _findGeminiBinaryCached(vaultRoot?: string | null): string | null;
 /**
  * Locate the Google Antigravity CLI (`agy`). Unlike claude/codex/gemini,
  * Antigravity ships as a single Go binary installed via
@@ -100,8 +90,19 @@ declare function _findGeminiBinaryCached(): string | null;
  *
  * Returns absolute path or null. Cached.
  */
-declare function _findAntigravityBinaryCached(): string | null;
+declare function _findAntigravityBinaryCached(vaultRoot?: string | null): string | null;
 declare function buildEnhancedPath(): string;
+/**
+ * A model, an effort or a chat id as it goes on an assistant's command line. They come
+ * from the vault's settings file: only a plain value passes, never an option.
+ */
+declare function plainValue(v: unknown): string | null;
+/**
+ * The environment of every assistant start. The second value tells Windows not to
+ * look for programs in the current folder first, which is the vault: npm's own
+ * start files call plain `node`.
+ */
+declare function cliEnv(extra?: Record<string, string | undefined>): NodeJS.ProcessEnv;
 /**
  * Detect whether Obsidian (and therefore Gryphon) is running inside a
  * Flatpak sandbox. Two independent signals — the env var is the
@@ -136,10 +137,12 @@ declare function displayPath(p: unknown): unknown;
 type ResolveResult = {
     ok: true;
     path: string;
-    version: number[];
+    version: number[] | null;
+    instead_of?: string;
+    instead_why?: string;
 } | {
     ok: false;
-    error: "not-found" | "too-old";
+    error: "not-found" | "too-old" | "no-answer";
     detail: string;
 };
 /**
@@ -155,12 +158,20 @@ declare const binaryFinders: {
     findAntigravityBinary: typeof _findAntigravityBinaryCached;
     findNodeBinary: typeof _findNodeBinaryCached;
 };
-declare function findClaudeBinary(): string | null;
-declare function findCodexBinary(): string | null;
-declare function findGeminiBinary(): string | null;
-declare function findAntigravityBinary(): string | null;
-declare function findNodeBinary(): string | null;
+declare function findClaudeBinary(vaultRoot?: string | null): string | null;
+declare function findCodexBinary(vaultRoot?: string | null): string | null;
+declare function findGeminiBinary(vaultRoot?: string | null): string | null;
+declare function findAntigravityBinary(vaultRoot?: string | null): string | null;
+declare function findNodeBinary(vaultRoot?: string | null): string | null;
+/** What to tell the user when another copy runs than the one that was set. */
+declare function otherCopyNotice(label: string, resolved: {
+    path: string;
+    instead_of?: string;
+    instead_why?: string;
+}): string | null;
+/** What the chat says when only a Claude Code below the minimum version is there. */
+declare function claudeTooOldText(detail: string): string;
 declare function resolveCliBinary(kind: string, configuredPath?: string, minVersionOverride?: string, opts?: {
     vaultRoot?: string | null;
 }): ResolveResult;
-export { binaryFinders, findClaudeBinary, findCodexBinary, findGeminiBinary, findAntigravityBinary, findNodeBinary, buildEnhancedPath, detectFlatpakSandbox, clearBinaryDiscoveryCache, displayPath, parseVersion, compareVersions, probeVersion, _versionProbeTimeoutFor, resolveCliBinary, _pickNewestValid, _collectPresentBinaries, _versionSignatureFor, _findViaLoginShell, };
+export { binaryFinders, findClaudeBinary, findCodexBinary, findGeminiBinary, findAntigravityBinary, findNodeBinary, buildEnhancedPath, cliEnv, plainValue, detectFlatpakSandbox, clearBinaryDiscoveryCache, displayPath, parseVersion, compareVersions, probeVersion, knownVersion, unusableBinaries, claudeTooOldText, otherCopyNotice, _forgetSilence, _versionProbeTimeoutFor, resolveCliBinary, _pickNewestValid, _collectPresentBinaries, _versionSignatureFor, _findViaLoginShell, };
