@@ -21,7 +21,7 @@ Gryphon is a lightweight, reactive chat surface that connects your Obsidian vaul
 
 ## Features
 
-- **Built-in security layer** — a curated list of dangerous file paths (`.obsidian/`, `.git/`, `.claude/`, `.env`, ...) and commands (`rm -rf`, `Remove-Item -Recurse`, `curl | bash`, `format C:`, `sudo`, registry mutation, ...) always surface an approval modal **even in YOLO mode**. Other Claude-for-Obsidian plugins defer entirely to Claude Code's permission modes — Gryphon adds a dedicated guardrail so a one-word "yes" in YOLO can't wipe your vault. See **Built-in security** below for the full model.
+- **Built-in security layer** — a curated list of dangerous file paths (`.obsidian/`, `.git/`, `.claude/`, `.env`, ...) and commands (`rm -rf`, `Remove-Item -Recurse`, `curl | bash`, `format C:`, `sudo`, registry mutation, ...) always surface an approval modal **even in YOLO mode** in chats that use an API key. Other Claude-for-Obsidian plugins defer entirely to Claude Code's permission modes — Gryphon adds a dedicated guardrail so a one-word "yes" in YOLO can't wipe your vault. See **Built-in security** below for the full model.
 - **Streaming chat panel** in a sidebar or main tab
 - **Vault-native tooling** — Claude reads, writes, edits, searches, and runs shell commands with the vault as its working directory
 - **Anthropic API by default** — connects to the Anthropic API directly. A Claude Code (local-CLI) mode is available as an advanced opt-in.
@@ -94,11 +94,18 @@ Claude's ability to edit your files and run shell commands is gated by the Permi
 
 Prompts include a preview: Edit shows old/new diff, Write shows the first 30 lines of content, Bash shows the full command with its working directory. You can tick "Remember for this session" to skip future prompts for the same file until plugin reload. Bash decisions are never cached — every command is asked individually.
 
-All file operations are **vault-scoped**: paths like `../etc/passwd` are rejected before the tool runs, even in YOLO mode. Security boundary is `src/providers/anthropic-api/tools/path-utils.js`.
+The table describes chats that use an API key. Command-line assistants run on your computer with their own rules, and Gryphon can't yet ask you about everything they do:
+
+- **Claude Code.** If you installed Gryphon from Obsidian's directory, Claude Code follows its own permission rules: it refuses what would need your approval, and it can't change protected files.
+- **Codex** can only read in Prompt, Safe and Plan. Its read-only sandbox doesn't limit where it reads, so that includes files outside your vault. In YOLO it acts without asking. With Protected Mode on, it starts only in Plan if Gryphon's check can't run; that is the case when you installed Gryphon from Obsidian's directory. Outside YOLO, Gryphon also switches off the apps and plugins of your ChatGPT account, browser and computer control, image generation and helper agents.
+- **Gemini CLI** doesn't start with Protected Mode on, because current versions ignore Gryphon's check. With Protected Mode off, it keeps its own approvals: it can't run commands, and in Safe and YOLO it may edit files in your vault. We haven't tested that with a real Gemini account. You can also use Gemini with a Google API key.
+- **Antigravity** doesn't start with Protected Mode on if Gryphon's check can't run. With Protected Mode off, it starts only in YOLO, and then nothing asks.
+
+**Outside your vault.** With an API key, Gryphon's file tools can't leave your vault, in any mode: paths like `../etc/passwd` are rejected before the tool runs. Shell commands and command-line assistants can reach the rest of your computer.
 
 ## Built-in security (what makes Gryphon different)
 
-Most Claude-for-Obsidian integrations rely entirely on the user's vigilance at each approval prompt plus Claude Code's own permission modes. Gryphon adds a curated layer on top: a pre-populated list of known-dangerous **file-path patterns** (writes into `.obsidian/`, `.git/`, `.claude/`, `.env`) and **command patterns** (`rm -rf`, `Remove-Item -Recurse`, `curl | bash`, `iwr | iex`, `sudo`, `format C:`, registry mutation, recursive chmod, etc.) that **always** surface an approval modal before running — including in YOLO mode.
+Most Claude-for-Obsidian integrations rely entirely on the user's vigilance at each approval prompt plus Claude Code's own permission modes. Gryphon adds a curated layer on top: a pre-populated list of known-dangerous **file-path patterns** (writes into `.obsidian/`, `.git/`, `.claude/`, `.env`) and **command patterns** (`rm -rf`, `Remove-Item -Recurse`, `curl | bash`, `iwr | iex`, `sudo`, `format C:`, registry mutation, recursive chmod, etc.) that **always** surface an approval modal before running in chats that use an API key — including in YOLO mode. For command-line assistants, see the list above.
 
 The design choice: convenience modes (Safe, YOLO) silence prompts for _routine_ operations so Claude can iterate quickly; a separate rule set guards the _dangerous_ ones so you can't accidentally YOLO away your vault, your git history, or your shell. The two axes are independent.
 

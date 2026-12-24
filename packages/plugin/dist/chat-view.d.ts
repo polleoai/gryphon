@@ -139,6 +139,11 @@ interface GryphonChatViewOptions {
     viewType?: string;
     /** Human-readable display text for the view tab. */
     displayText?: string;
+    /**
+     * What each permission mode does in this host, for the mode menu. Called with
+     * the assistant in use; return null to keep Gryphon's own words.
+     */
+    describePermissionMode?: ((mode: string, provider: string | null) => string | null) | null;
     /** Icon ID used for the view tab. */
     icon?: string;
     /** Issue #29: weakening-key values set by the consumer's code (win over the machine store). #30: `paths` pins CLI binaries. */
@@ -473,6 +478,7 @@ declare class GryphonChatView extends ItemView {
     _autoRetryTimeout: number | null;
     _projectionDebounceTimer: number | null;
     securityOverrides: Record<string, unknown>;
+    describePermissionMode: ((mode: string, provider: string | null) => string | null) | null;
     _fallbackHostAdapter: ObsidianHostAdapter | null;
     _turnProviderKind: string | null;
     securityPathOverrides: Record<string, string>;
@@ -715,6 +721,10 @@ declare class GryphonChatView extends ItemView {
      * security scope (protections forced on).
      */
     _refreshPermBadge(): void;
+    /** What a mode does with the assistant in use: the menu must not promise asking where nobody can ask. */
+    _permDescription(mode: string, desc: string, eff: {
+        protectedMode?: unknown;
+    }): string;
     /**
      * Issue #29: the permission menu's entries. The checkmark follows the
      * effective mode; when the consumer's `securityOverrides` sets the mode,
@@ -1391,6 +1401,15 @@ declare class GryphonChatView extends ItemView {
      * @param {boolean} forceHide  — bypass the provider check and just hide
      */
     refreshWelcomePanel(forceHide?: boolean): void;
+    /**
+     * Codex can't ask the user in this version, nor Gemini with Protected Mode off:
+     * outside YOLO they're started so that they can't act on anything that would
+     * need asking. Say so once per chat and assistant.
+     */
+    _sayIfItCantAsk(kind: string, security: {
+        protectedMode?: unknown;
+        permissionMode?: unknown;
+    }): void;
     addSystemMessage(text: string): void;
     /**
      * Render the canonical refusal reason from a protected-pattern deny,

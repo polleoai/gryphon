@@ -49,6 +49,20 @@ declare function _preflight(plugin: Record<string, unknown> | null | undefined, 
     nodePath: string;
     storeGuardScript?: undefined;
 };
+/** Whether this install lacks the check's files: true for one from Obsidian's directory. */
+declare function checkFilesMissing(plugin: unknown): boolean;
+/**
+ * Why a chat must not start: Protected Mode is on and Gryphon's check can't run.
+ * Codex and Gemini have no approval step of their own, so without it they'd act
+ * on anything unasked, in YOLO on protected items too. Null when it may start.
+ * (Antigravity refuses on its own, antigravity-cli.ts; Claude Code falls back to
+ * its own permission rules and a deny list.)
+ */
+declare function refusalWithoutCheck(kind: string, extras: {
+    ok?: boolean;
+    mode?: string | null;
+    degradationReason?: string | null;
+}, plugin: unknown, options: Record<string, unknown>): string | null;
 /**
  * Verify every hook script the adapter will reference actually exists
  * on disk. Returns a list of missing files; empty list = all good.
@@ -180,5 +194,5 @@ declare function preparePermissionsFallback({ kind, plugin, denyGlobs }: {
     cleanup?: undefined;
     settingsFile?: undefined;
 } | null;
-export { prepareSpawn, preparePermissionsFallback, _preflight, // exported for tests
+export { prepareSpawn, refusalWithoutCheck, checkFilesMissing, preparePermissionsFallback, _preflight, // exported for tests
 _verifyHookScripts, };

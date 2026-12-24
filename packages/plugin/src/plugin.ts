@@ -37,7 +37,7 @@ import { buildProviderUnreadyNotice, disposeHoverTooltip } from "./settings-view
 import { MarkdownView } from "obsidian";
 import { ObsidianHostAdapter } from "./obsidian-host-adapter";
 import { handlePendingApprovals } from "./mcp-approval-ui";
-import { killAllSubprocesses } from "@polleoai/gryphon-provider-runtime";
+import { killAllSubprocesses, createProviderForKind } from "@polleoai/gryphon-provider-runtime";
 import { hookAdapters } from "@polleoai/gryphon-protect";
 import * as fs from "fs";
 import { warningButton } from "./obsidian-compat";
@@ -2305,5 +2305,9 @@ class GryphonPlugin extends Plugin {
     }
   }
 }
+
+// For the release checks only: what they need to start an assistant from the very
+// file that ships (scripts/enforcement-table/table.cjs).
+Object.defineProperty(GryphonPlugin, "releaseCheck", { value: Object.freeze({ createProviderForKind, PermissionIPCServer }) });
 
 module.exports = GryphonPlugin;

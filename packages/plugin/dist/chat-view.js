@@ -930,6 +930,7 @@ class GryphonChatView extends obsidian_1.ItemView {
         // (which is filtered for cross-provider compatibility).
         this.extraProcessArgsByProvider = options.extraProcessArgsByProvider || {};
         this.claudeCodeScope = options.claudeCodeScope || null;
+        this.describePermissionMode = typeof options.describePermissionMode === "function" ? options.describePermissionMode : null;
         // Round 4 review (SFH-2): validate the keys at construction so a
         // typo like "claude_code" or "claudeCode" surfaces during the
         // consumer's integration test instead of silently no-op'ing every
@@ -1917,6 +1918,39 @@ class GryphonChatView extends obsidian_1.ItemView {
                 : "Permission mode";
         this.permBtn.setAttribute("title", title);
     }
+    /** What a mode does with the assistant in use: the menu must not promise asking where nobody can ask. */
+    _permDescription(mode, desc, eff) {
+        const { getActiveProviderKind } = runtimeExtras;
+        const kind = getActiveProviderKind(this.plugin, this._cliPathScope()) || null;
+        const own = this.describePermissionMode ? this.describePermissionMode(mode, kind) : null;
+        if (typeof own === "string" && own)
+            return own;
+        const on = eff.protectedMode !== false, unchecked = on && gryphon_protect_1.hookDispatcher.checkFilesMissing(this.plugin);
+        if (on && kind === "gemini-cli")
+            return "Gemini CLI won't start with Protected Mode on";
+        if (unchecked && kind === "antigravity-cli")
+            return "Antigravity won't start: this install can't check it";
+        if (unchecked && kind === "codex-cli" && mode !== "plan")
+            return "Codex won't start: this install can't check it. Use Plan";
+        if (unchecked && kind === "claude-code" && mode !== "plan")
+            return mode === "default" ? "Refuse edits and commands: this install can't ask"
+                : mode === "acceptEdits" ? "Auto-accept edits and simple file commands, refuse other commands" : "Auto-accept all, refuse protected files and commands";
+        if (kind === "codex-cli" && (mode === "default" || mode === "acceptEdits"))
+            return "Read only, but anywhere on this computer: Codex can't ask in this version";
+        if (on)
+            return desc;
+        if (kind === "gemini-cli" && mode !== "plan")
+            return mode === "default" ? "No tools that need approval: nobody can ask with Protected Mode off" : "Auto-accept edits, no commands: nobody can ask with Protected Mode off";
+        if (mode === "bypassPermissions")
+            return "Auto-accept all, nothing asks";
+        if (mode === "default" || mode === "acceptEdits") {
+            if (kind === "claude-code")
+                return mode === "default" ? "Read only: edits and commands are refused" : "Auto-accept edits and simple file commands, refuse other commands";
+        }
+        if (kind === "antigravity-cli")
+            return "Antigravity won't start: nobody can ask with Protected Mode off";
+        return desc;
+    }
     /**
      * Issue #29: the permission menu's entries. The checkmark follows the
      * effective mode; when the consumer's `securityOverrides` sets the mode,
@@ -1928,7 +1962,7 @@ class GryphonChatView extends obsidian_1.ItemView {
         const overridden = eff.source.permissionMode === "override";
         return constants_1.PERMS.map((p) => ({
             value: p.value,
-            title: p.label + " \u2014 " + p.desc + (p.value === eff.permissionMode ? " \u2713" : ""),
+            title: p.label + " \u2014 " + this._permDescription(p.value, p.desc, eff) + (p.value === eff.permissionMode ? " \u2713" : ""),
             disabled: overridden,
             tooltip: overridden ? `Set by ${this.viewDisplayText || "the host plugin"}` : null,
         }));
@@ -5268,6 +5302,25 @@ class GryphonChatView extends obsidian_1.ItemView {
         }
     }
     // ── Message rendering ──
+    /**
+     * Codex can't ask the user in this version, nor Gemini with Protected Mode off:
+     * outside YOLO they're started so that they can't act on anything that would
+     * need asking. Say so once per chat and assistant.
+     */
+    _sayIfItCantAsk(kind, security) {
+        const name = { "codex-cli": "Codex", "gemini-cli": "Gemini" }[kind]; // Antigravity doesn't start, and says so
+        if (!name || (kind === "gemini-cli" && security.protectedMode !== false))
+            return;
+        // Gemini has no real YOLO here (gemini-cli.ts), so it says so there too.
+        if (security.permissionMode === "plan" || (security.permissionMode === "bypassPermissions" && kind !== "gemini-cli"))
+            return;
+        const text = kind === "codex-cli"
+            ? "Codex can't ask you here, so in Prompt and Safe it can only read, but anywhere on this computer. YOLO lets Codex act, but then only protected files and commands ask, and with Protected Mode off nothing does."
+            : "Gemini can't ask you here, so it can't run commands. In Safe and YOLO it edits files without asking.";
+        if (this.messages.some((m) => m.role === "system" && m.text === text))
+            return;
+        this.addSystemMessage(text);
+    }
     addSystemMessage(text) {
         const msgEl = this.messagesEl.createDiv("gryphon-message gryphon-system");
         msgEl.createSpan({ text, cls: "gryphon-system-text" });
@@ -6500,9 +6553,14 @@ class GryphonChatView extends obsidian_1.ItemView {
                     if (!provider)
                         return { ok: false, provider: null, error: null };
                 }
+                // With Protected Mode on the chat may be refused instead; then the refusal is enough.
+                if (security.protectedMode === false)
+                    this._sayIfItCantAsk(kind, security);
                 wireAndArm(provider);
                 try {
                     const result = await provider.send(augmentedText);
+                    if (security.protectedMode !== false)
+                        this._sayIfItCantAsk(kind, security);
                     return { ok: true, provider, result };
                 }
                 catch (error) {

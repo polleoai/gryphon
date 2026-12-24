@@ -320,6 +320,10 @@ declare class AntigravityCliProvider {
      *    console.warn nobody reads while auto-approve stayed on. Refuse, so
      *    the next occurrence is visible instead of silent.
      */
+    /** Whether this install and this host could run Gryphon's check at all; if not, no repair is worth naming. */
+    _checkCanRun(): boolean;
+    /** Whether the host's code, not the user, decided Protected Mode: then "turn it on" is no help. */
+    _hostSetsProtection(): boolean;
     _autoApproveDecision(hookExtras: HookExtras): {
         autoApprove: boolean;
         refuse: boolean;

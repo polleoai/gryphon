@@ -182,6 +182,13 @@ declare class CodexProvider {
     _hookCleanup?: (() => void) | null;
     constructor(codexPath: string | CodexBag, cwd?: string, options?: CodexOptions);
     /**
+     * Whether this is a program's own use of the provider, without a host or
+     * security values: it keeps the sandbox its own permissionMode names. In every
+     * other chat Codex may only read outside YOLO: it reports "bypassPermissions"
+     * with each call, so this version's check protects files but can't ask per mode.
+     */
+    _keepsOwnSandbox(): boolean;
+    /**
      * Build the argv for one `codex exec` (or `codex exec resume`) spawn.
      * Each turn rebuilds args from scratch — the process is one-shot, so
      * we don't carry argv state between turns.

@@ -1,7 +1,7 @@
 {
   "packages": {
     "@polleoai/gryphon-protect": {
-      "version": "2.14.1",
+      "version": "2.14.2",
       "files": {
         "LICENSE": "3092308facb15267f1a621edd594e169e7d797a7378b4cb1b2a9a5c342a706e5",
         "README.md": "d3a8d53099ab0641fc5fefdc417d8f0533a462360d0282a012a630bb1e31a39f",
@@ -27,8 +27,8 @@
         "dist/hook-adapters/index.js": "4cd9f32b87bbf1ce4dd15f23c762518026d3ea06de4bbf62b57cbd6c29a76c14",
         "dist/hook-adapters/store-guard-command.d.ts": "b1ce892e4e75c62c19447fb49a3134f6e981528877a76cd7110254646e633f58",
         "dist/hook-adapters/store-guard-command.js": "1898b88d474131491c64d84d0eb11cbb7aedb46fb01a4ab3725937eb59b341bf",
-        "dist/hook-dispatcher.d.ts": "7bb786838f22ab7a17fbd390a66d011f7eae87678f1e81c59c4f0361a3c492d6",
-        "dist/hook-dispatcher.js": "c2956d7abaa6e3f6d87c7813d74290f390c7c3672850d0bc201d7b3c814cdbf1",
+        "dist/hook-dispatcher.d.ts": "f5ccf7da06cccb4981bbcc546a2bc1cd650b1f3f3cc8e20917b0d83aa2fe344d",
+        "dist/hook-dispatcher.js": "80ea7eafee5648a47e53175cf2e239bf6a3061995a8059cef0ca8a7c3a0fbfb2",
         "dist/host-adapter.d.ts": "7e6f726e5c82ecfc1ff1deabcd9289f5d8aead2001987290d8056e004b9f2b01",
         "dist/host-adapter.js": "99289fe82fa8f30a15ead320e05c546b6fcdd3ea04b0deb4846dc07ff19cc5b6",
         "dist/index.d.ts": "1f703ec8300be237b315d4fd08b02f95a600afce06c0bfb2395a5b43135dae3c",
@@ -65,11 +65,11 @@
         "dist/untrusted-framing.js": "ef732d085b86f391ee25919865d59e99615499ee85639861871ac29887c11bcb",
         "dist/win-spawn.d.ts": "d76159da303d2bbf8bd6c3936a4fe91577ef3e546ec3ae6015841a92208da5a0",
         "dist/win-spawn.js": "8610543385d3db16e1797b42b4f6db3fd7602ac545517e9b1c5c0c99417483a5",
-        "package.json": "56ace54d785d4918db1f5eb7e8f84723da0020861512f5c9ec5c84fd5047a585"
+        "package.json": "b213ff2c7c2ed4c616d6028c6602658769820454d036f22095a421379e65d4e2"
       }
     },
     "@polleoai/gryphon-provider-config": {
-      "version": "2.14.1",
+      "version": "2.14.2",
       "files": {
         "LICENSE": "3092308facb15267f1a621edd594e169e7d797a7378b4cb1b2a9a5c342a706e5",
         "README.md": "e768f863b5ea84b2c6f5f67193654d14f75e878c08f33181fe40942d981596ca",
@@ -85,11 +85,11 @@
         "dist/pricing/openai.js": "fa93aebb3ea250a554878949380cca8d1127e0194628fc7c008aa7c5cbecceba",
         "dist/registry.d.ts": "343ad341b695210e3d66c1212ddd0facba78a188312cd734ea18b344a741f6c2",
         "dist/registry.js": "c87f024d520a3447d38da3f3d92b5989bf566a96b41dad0202d289a89f9e2e7f",
-        "package.json": "da378a05702d61b442c48475ed57f6735657854badd1247c64fc419951c8756c"
+        "package.json": "2c6b228126a5bd6222c57e15e0f145adb69e1f2c59c94f2d78f0faf6902daecf"
       }
     },
     "@polleoai/gryphon-provider-runtime": {
-      "version": "2.14.1",
+      "version": "2.14.2",
       "files": {
         "LICENSE": "3092308facb15267f1a621edd594e169e7d797a7378b4cb1b2a9a5c342a706e5",
         "README.md": "4902ea9795cd5b24e2061b87f2060aa4c951847ffc2b5b16c353293c9a7745be",
@@ -152,8 +152,8 @@
         "dist/providers/anthropic-api/tools/web-search.js": "cd3623069c1cb83bc3f945b85f92a7b1e72c633d1a6c08ce3c16cc39cb837c8e",
         "dist/providers/anthropic-api/tools/write.d.ts": "aaa509c21f8949143ef95bc1d27944afcdbbb0ca296d2f471855684cbfbb47a2",
         "dist/providers/anthropic-api/tools/write.js": "fdecda7ee5d56ff44f1ef47f00901e735f03e03a93d2364f6301866151fa4cc2",
-        "dist/providers/antigravity-cli/antigravity-cli.d.ts": "452dcd93cf75583734fc3be3c1af9a1660d62e4cf88e9bd823f11e9b44f058b1",
-        "dist/providers/antigravity-cli/antigravity-cli.js": "42e0990559c1658d1ec73f0eecd4ad1c9f3745822c20ebac267a4e4571382d34",
+        "dist/providers/antigravity-cli/antigravity-cli.d.ts": "05b0fed12341141d57e56fa012fcf131b071eb4a167c528e906a017e8ac78ffb",
+        "dist/providers/antigravity-cli/antigravity-cli.js": "5791c22d1e5d8ec9c03e870fa4dd8e8461db828fbb7730c7d2a6f4551fd4e9b8",
         "dist/providers/antigravity-cli/test-cli.d.ts": "72fb7c7309b6e80f9795c3ac183a7b32547d54037de5001260fdc35b3bb045b6",
         "dist/providers/antigravity-cli/test-cli.js": "e44bc4bd972c28e58a44974f0067b43b257238863e6af9d07af6b3ca3b554dd2",
         "dist/providers/claude-code/claude-code.d.ts": "a892a22a1696b23a6c355844012803987d4b194a5da62a6701696c785be000d3",
@@ -166,12 +166,12 @@
         "dist/providers/claude-code/scope.js": "4cf1df2d15542769946479a00e4c998882e70479a0258e2b1c6e687a87a4a29d",
         "dist/providers/claude-code/test-cli.d.ts": "9c4f5695c9ce8018d0fd452c25e2a64212c096abc6a251522cc747f720b95688",
         "dist/providers/claude-code/test-cli.js": "761a3463a8c622ab4a6ba656bf1bd9b7f3db9e642d49e74209244fbfd3fcd45c",
-        "dist/providers/codex-cli/codex-cli.d.ts": "a7e4637513afb4961d0cc10651237f9cd17f3aad55ef0720c4030efd1667b382",
-        "dist/providers/codex-cli/codex-cli.js": "615809fac67e3a388f62e3d820837cad5b4f789e1f593ac851cf54eb894b91dd",
+        "dist/providers/codex-cli/codex-cli.d.ts": "99c29aef99eb151866d97b93de21bb42444752aeb3d6134de36fbe71e05fb48e",
+        "dist/providers/codex-cli/codex-cli.js": "32cfaaebaf18bc1075b9f62a123adfb702d7b8347f29f47f2742df9867d8e34f",
         "dist/providers/codex-cli/test-cli.d.ts": "8e688aee5d192aafd5ee9c1a02f948df70e555d52338a7ffae33281d7ad0226a",
         "dist/providers/codex-cli/test-cli.js": "4906bd44439ea5af74520ea91d5388643ae0950ab913bbbf63e504e67eb3bf6d",
-        "dist/providers/gemini-cli/gemini-cli.d.ts": "58f6b5c31d4f253f8e9311109e890b1087eefde0526df1a4b127f82307b44b14",
-        "dist/providers/gemini-cli/gemini-cli.js": "fa16706159212fc4454c7ffcbfd624ea97e6e3c262603cc4b58991e08b97e24f",
+        "dist/providers/gemini-cli/gemini-cli.d.ts": "c0322bef170ba3531cc213c132befcfec753d39df8fb77c81575ab04fb2496e8",
+        "dist/providers/gemini-cli/gemini-cli.js": "486b848638d8c59825bc39e01f405b8f594a145ab381459f58511e630a82a391",
         "dist/providers/gemini-cli/test-cli.d.ts": "c36a657321959d313206ad07650dd32a55df63f166bce6d667c5dd808e83ccc3",
         "dist/providers/gemini-cli/test-cli.js": "87f8d98a2804924039f398c8672c9e2eb47190f60b37a24030f1b907a099c713",
         "dist/providers/google-api/google-api.d.ts": "dd70994300309229f713855b9e412fb82833c0f2f570d101e5b614221e9db27b",
@@ -199,20 +199,20 @@
         "dist/utils.d.ts": "a06e215c7ad9d6fbb70aee965decdafb7a3274744d24062c155238085cc07aaf",
         "dist/utils.js": "2281c488406b07a562670f384447807a74722183806da2d40f61737cb4e8ef5f",
         "index.d.ts": "c214b71cdb58939337db9ec3d9cbdb82b70d36fdd993ea59b041479efb4f785f",
-        "package.json": "cd16aba639ea01490c3d01ac3fa373589fa37127d08f97081d7dc4fcb6e830b5"
+        "package.json": "f944dc228c411604a69d4c7ece1ec565b2d97c72137112480a3938c0f0cdafa6"
       }
     },
     "@polleoai/gryphon-plugin": {
-      "version": "2.14.1",
+      "version": "2.14.2",
       "files": {
         "LICENSE": "3092308facb15267f1a621edd594e169e7d797a7378b4cb1b2a9a5c342a706e5",
         "README.md": "0b2792944c32077d6c5d9d37d80c519886c73462fd8d65eadc6dae67ceea9d1c",
         "dist/bundled-docs.d.ts": "f7b1b72b943e66b6a5c0763b6b8a54d28a962843a084e8dbd062bd3227b15b7b",
-        "dist/bundled-docs.js": "c554ed2c816a3509f69f874e3f518b1d75da9f0b420507e76b5acc43f4ce682b",
+        "dist/bundled-docs.js": "f70f477fd2103ec1892b3df5a6f0b3dd213140d3520800b6a9425f5aaf6e5595",
         "dist/bundled-skills.d.ts": "b91be8dcf785a2c9a186b4d8c70410c0614708f1fafd847a110c82187f3fc562",
         "dist/bundled-skills.js": "509ef6379bc74ad84bcea635dc217bbca6647ddbc1bcb2023cdc027fe3b6c2eb",
-        "dist/chat-view.d.ts": "47f589d3fbe6037bc846f91914b64bdc6bb596b78861512a3b96d3374b6ee432",
-        "dist/chat-view.js": "426a01e081f5943b74f43b6d330aa8adec5d8e87f60b660737d7d8bf4578e22e",
+        "dist/chat-view.d.ts": "58d395d9d7808d0ad4a85d0fb89621ef05fb923184d918b4e7dcc20b9e4d0142",
+        "dist/chat-view.js": "35ced7b33f91f5ef260f8749aff211fe703327300c0510133f743903c794a208",
         "dist/constants.d.ts": "c12c67dfe9f3630016bacd99337bb3f9f3787d47a280f86e7f1559e9d3ddccad",
         "dist/constants.js": "9f24f467f452a481b4053f8844f5f11e8b3884234bc5d7948ecdc2abeb4a8686",
         "dist/context-budget.d.ts": "f382ef90230a22f517dcd60829f05b3c19c5f78f727b4b641117505641c6570f",
@@ -226,7 +226,7 @@
         "dist/obsidian-host-adapter.d.ts": "ac1070488d4d90392c04bbe2d18a6a479c48516ea782efa0990d8e261d1fe1ca",
         "dist/obsidian-host-adapter.js": "0237679c41d28cc66579125b02df09f5896436cce6287b6bff623bee80cb416c",
         "dist/plugin.d.ts": "902448d745abae20da123af7dcc3b07a6302762b11f55f44e44cf0a6ebb410a8",
-        "dist/plugin.js": "7675039e10a23b5e3875d65e5c9b8f2d83d2c0db1e86d729e8424aeb9669c89f",
+        "dist/plugin.js": "735415d1eba5492f6e439c9be380ba63b88ad03799d72a301875436f1ebd77a3",
         "dist/rest-api-policy.d.ts": "3243ad9a52236af3f82ea31f531b70bf213e11e9409161addb1cbd6cd177e44f",
         "dist/rest-api-policy.js": "4137bcaba10068c6f3523acd7daeeeb2c5c2827caf2725fa4b301793bc0131e8",
         "dist/security-settings.d.ts": "9405138f3cc11134611be0be77ec6cf9ff16a06cce9882fcf915e869c9e862f6",
@@ -237,7 +237,7 @@
         "dist/settings-view.js": "d414e441983282bf08f69c262fb7b4de917c41d5513dd921e93b1f1ee37c1e6b",
         "dist/skills.d.ts": "966f09e1df3fcce30c12896c802010ffccfad91da0870b5503c9bf0a5d2ad9d5",
         "dist/skills.js": "44ee9757b10f9f2b6b47ddab44317b7a60ae34485e1937fb2bcee2eb55dba307",
-        "package.json": "87da3eb861f4f0123a85564315da15518f5370e286f59f663edc12bb5ab2325e",
+        "package.json": "53af001416c30d22d5ec881f575898bedf0fc4ea824f0e8f419f37a28136103b",
         "styles.css": "937416025f549e7c342bbe2ffd553f5e264ce74e2fee9fa7d275f112bcfff107"
       }
     }

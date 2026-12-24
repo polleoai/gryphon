@@ -455,12 +455,18 @@ test("no plugin context: spawn is allowed but never auto-approved", () => {
 
 test("guardrail live: auto-approve is granted", () => {
   const p = new AntigravityCliProvider("/bin/agy", "/tmp/vault", { plugin: { settings: {} } });
-  const d = p._autoApproveDecision({ ok: true });
+  const d = p._autoApproveDecision({ ok: true, mode: "full" });
   assert.equal(d.autoApprove, true);
   assert.equal(d.refuse, false);
+  assert.equal(p._autoApproveDecision({ ok: true }).autoApprove, false, "a state without a name isn't the full check");
 });
 
-test("protected mode OFF: the user's own opt-out is honoured, not overridden", () => {
+test("an app's own arguments can't switch agy's approvals off", () => {
+  const p = new AntigravityCliProvider("/bin/agy", "/tmp/vault", { extraArgs: ["--dangerously-skip-permissions", "--dangerously-skip-permissions=true", "--sandbox"] });
+  assert.deepEqual(p._buildArgs("hi", false).filter((a) => /dangerously/.test(a)), []);
+});
+
+test("protected mode OFF: agy starts only in YOLO", () => {
   // Gryphon's two axes are independent by design: permission modes are
   // convenience, protected-path rules are the guardrail. Turning the
   // guardrail off is a supported choice, so refusing here would override the
@@ -474,15 +480,22 @@ test("protected mode OFF: the user's own opt-out is honoured, not overridden", (
   // R43-7: the opt-out covers protected paths/commands, not the store guard
   // (a fixed invariant). Only a missing Node.js — which nothing could fix
   // from inside a chat — runs agy without it.
-  const d = p._autoApproveDecision({ ok: false, degradationReason: "no node binary found" });
-  assert.equal(d.refuse, false, "an explicit opt-out must not be turned into an error");
-  assert.equal(d.autoApprove, true);
+  for (const extras of [{ ok: false, degradationReason: "no node binary found" }, { ok: true, mode: "store-guard-only" }]) {
+    p.options.permissionMode = "bypassPermissions";
+    assert.deepEqual(p._autoApproveDecision(extras), { autoApprove: true, refuse: false, message: "" });
+    for (const permissionMode of ["default", "acceptEdits", "plan", undefined]) {
+      p.options.permissionMode = permissionMode;
+      const d = p._autoApproveDecision(extras);
+      assert.deepEqual([d.autoApprove, d.refuse], [false, true], String(permissionMode));
+      assert.match(d.message, /won't start Antigravity here: Protected Mode is off/);
+    }
+  }
 });
 
 test("R43-7: protected mode OFF but the store guard failed to install: REFUSE", () => {
   const p = new AntigravityCliProvider("/bin/agy", "/tmp/vault", {
     plugin: { settings: {} },
-    security: { protectedMode: false },
+    security: { protectedMode: false }, permissionMode: "bypassPermissions",
   });
   for (const [reason, fix] of [
     ["store-guard script unavailable", /settings folder writable/],
@@ -512,7 +525,7 @@ test("protected mode ON but guardrail failed: REFUSE, do not spawn unguarded", (
   const d = p._autoApproveDecision({ ok: false, degradationReason: "hook scripts missing on disk" });
   assert.equal(d.refuse, true, "the exact case that shipped twice must now be loud");
   assert.equal(d.autoApprove, false);
-  assert.match(d.message, /some of Gryphon's files are missing/,
+  assert.match(d.message, /this install of Gryphon is missing it/,
     "the message must name the actual cause, not just say it failed");
   assert.match(d.message, /Protected Mode/,
     "the message must state the supported way out");
@@ -522,10 +535,10 @@ test("QA P2-1: Antigravity refusals use plain words and the fix that matches the
   for (const [security, reason, fix] of [
     [{ protectedMode: true }, "ipc server not listening", /Restart Obsidian/],
     [{ protectedMode: true }, "no node binary found", /Install Node\.js/],
-    [{ protectedMode: true }, "hook scripts missing on disk", /Reinstall or update Gryphon/],
+    [{ protectedMode: true }, "hook scripts missing on disk", /is missing it.*Choose another assistant\./],
     [{ protectedMode: false }, "store-guard script unavailable", /settings folder writable/],
   ] as Array<[any, string, RegExp]>) {
-    const p = new AntigravityCliProvider("/bin/agy", "/tmp/vault", { plugin: { settings: {} }, security });
+    const p = new AntigravityCliProvider("/bin/agy", "/tmp/vault", { plugin: { settings: {}, ipcServer: {} }, security, permissionMode: "bypassPermissions" });
     const d = p._autoApproveDecision({ ok: false, degradationReason: reason });
     assert.equal(d.refuse, true, reason);
     assert.match(d.message, fix, reason);
@@ -534,7 +547,7 @@ test("QA P2-1: Antigravity refusals use plain words and the fix that matches the
 });
 
 test("#35 QA P2-B: a non-ASCII refusal names the real cause and fix", () => {
-  const p = new AntigravityCliProvider("/bin/agy", "/tmp/vault", { plugin: { settings: {} }, security: { protectedMode: false } });
+  const p = new AntigravityCliProvider("/bin/agy", "/tmp/vault", { plugin: { settings: {} }, security: { protectedMode: false }, permissionMode: "bypassPermissions" });
   const d = p._autoApproveDecision({ ok: false, degradationReason: 'adapter "antigravity-cli" couldn\'t install the store-guard hook (refused: non-ascii path without a short name)' });
   assert.equal(d.refuse, true);
   assert.match(d.message, /plain English letters/);
@@ -542,7 +555,7 @@ test("#35 QA P2-B: a non-ASCII refusal names the real cause and fix", () => {
 });
 
 test("review C: a launcher refusal doesn't suggest turning Protected Mode off", () => {
-  const p = new AntigravityCliProvider("/bin/agy", "/tmp/vault", { plugin: { settings: {} }, security: { protectedMode: true } });
+  const p = new AntigravityCliProvider("/bin/agy", "/tmp/vault", { plugin: { settings: {}, ipcServer: {} }, security: { protectedMode: true } });
   const d = p._autoApproveDecision({ ok: false, degradationReason: 'adapter "antigravity-cli" returned null (refused: no space-free location for the launcher)' });
   assert.equal(d.refuse, true);
   assert.match(d.message, /setshortname/);
@@ -566,4 +579,21 @@ test("re-check: full-mode reason with trailing text still keeps the option for a
   const both = p._autoApproveDecision({ ok: false, degradationReason: 'adapter "antigravity-cli" returned null (refused: non-ascii path without a short name: vault and user folder)' + tail });
   assert.match(both.message, /your Windows user folder/);
   assert.doesNotMatch(both.message, /turn off Protected Mode/);
+});
+
+test("a refusal never sends the user to another refusal", () => {
+  const fs = require("fs"), os = require("os"), path = require("path");
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "agy-empty-")), whole = path.resolve(__dirname, "..", "..", "..");
+  const say = (dir, security, reason = "hook scripts missing on disk", service = {}) => new AntigravityCliProvider("/bin/agy", "/tmp/vault", { plugin: { settings: {}, ipcServer: service, absolutePluginDir: () => dir }, security, permissionMode: "default" })._autoApproveDecision({ ok: false, degradationReason: reason }).message;
+  try {
+    assert.match(say(empty, { protectedMode: false }), /Pick YOLO if you accept/);
+    assert.doesNotMatch(say(empty, { protectedMode: false }), /Turn Protected Mode on/);
+    assert.match(say(whole, { protectedMode: false }), /Turn Protected Mode on, or pick YOLO/);
+    assert.match(say(empty, { protectedMode: true }, "no node binary found"), /Choose another assistant/, "Node.js alone wouldn't help here");
+    assert.match(say(whole, { protectedMode: true }, "no node binary found"), /Install Node\.js/);
+    assert.match(say(whole, { protectedMode: false }, "", undefined), /Turn Protected Mode on/); // the default service
+    const app = (security, permissionMode = "default") => new AntigravityCliProvider("/bin/agy", "/tmp/vault", { plugin: { settings: {} }, security, permissionMode })._autoApproveDecision({ ok: false, degradationReason: "ipc server not listening" }).message;
+    assert.match(app({ protectedMode: false }), /commands\. Pick YOLO/); assert.match(app({ protectedMode: true }), /Choose another assistant/); assert.doesNotMatch(app({ protectedMode: true }), /Restart Obsidian/);
+    assert.match(say(empty, { protectedMode: true }), /Choose another assistant\. Or turn off Protected Mode in Settings and pick YOLO/);
+  } finally { fs.rmSync(empty, { recursive: true, force: true }); }
 });

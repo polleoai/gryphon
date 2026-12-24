@@ -35,6 +35,8 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.prepareSpawn = prepareSpawn;
+exports.refusalWithoutCheck = refusalWithoutCheck;
+exports.checkFilesMissing = checkFilesMissing;
 exports.preparePermissionsFallback = preparePermissionsFallback;
 exports._preflight = _preflight;
 exports._verifyHookScripts = _verifyHookScripts;
@@ -228,15 +230,73 @@ function _restoreHint(reason) {
         return "Install Node.js (or add it to your PATH) and restart Obsidian to restore them.";
     return "Restart Obsidian to restore the checks.";
 }
+/** Whether this install lacks the check's files: true for one from Obsidian's directory. */
+function checkFilesMissing(plugin) {
+    const dir = plugin?.absolutePluginDir;
+    if (typeof dir !== "function")
+        return false; // an app of its own: nothing to say about its files
+    try {
+        const at = dir.call(plugin);
+        return typeof at !== "string" || !at || _verifyHookScripts(at).length > 0;
+    }
+    catch {
+        return true;
+    }
+}
+/** Codex in Plan runs in its own read-only sandbox, set on every message. */
+function _holdsWithoutCheck(kind, options) {
+    return kind === "codex-cli" && options.permissionMode === "plan";
+}
+/**
+ * Why a chat must not start: Protected Mode is on and Gryphon's check can't run.
+ * Codex and Gemini have no approval step of their own, so without it they'd act
+ * on anything unasked, in YOLO on protected items too. Null when it may start.
+ * (Antigravity refuses on its own, antigravity-cli.ts; Claude Code falls back to
+ * its own permission rules and a deny list.)
+ */
+function refusalWithoutCheck(kind, extras, plugin, options) {
+    if (kind !== "codex-cli" && kind !== "gemini-cli")
+        return null;
+    // A program that passes neither a host nor security values never asked for
+    // Gryphon's protection. One that passes either did.
+    if (!plugin && !options.security)
+        return null;
+    if (!_protectedModeOn(plugin, options.security))
+        return null;
+    // Gemini 0.63 loads a system settings file only when root owns it, and that is
+    // how Gryphon's check reaches it: the check looks installed and never runs.
+    if (kind === "gemini-cli") {
+        return "Gryphon won't start Gemini CLI: current versions ignore the check Gryphon installs, so nothing could ask you before " +
+            "Gemini changes files or runs commands. In Gryphon's settings, choose another assistant, or Google Gemini API with a Google API key.";
+    }
+    if (extras.ok && extras.mode === "full")
+        return null;
+    if (_holdsWithoutCheck(kind, options))
+        return null;
+    const reason = extras.degradationReason || "";
+    // Name a repair only where it brings the check back: an install from Obsidian's
+    // directory never had its files, and an app without the approval service has nothing to restart.
+    const repair = checkFilesMissing(plugin) ? ""
+        : /ipc server/i.test(reason) && !plugin?.ipcServer ? ""
+            : ` ${_restoreHint(reason)}`;
+    const cause = checkFilesMissing(plugin) ? "this install of Gryphon is missing it" : _plainCause(reason);
+    return `Gryphon won't start ${_cliLabel(kind)}: Protected Mode is on, but Gryphon's check can't run (${cause}), so ` +
+        `${_cliLabel(kind)} could change files and run commands without asking. Use Plan, where Codex can only read, or another assistant.${repair}`;
+}
 /** R43-7: Protected Mode is on but the full checks can't run for this CLI. */
-function _noticeFullDegraded(kind, reason, fallbackOk, options) {
+function _noticeFullDegraded(kind, reason, fallbackOk, options, plugin) {
+    if (refusalWithoutCheck(kind, { ok: false, degradationReason: reason }, plugin, options))
+        return; // the chat says so
     const label = _cliLabel(kind);
-    const msg = `Protected Mode is on, but Gryphon's checks for ${label} aren't running (${_plainCause(reason)}), ` +
-        "so protected files and commands won't ask for approval in this chat. " +
-        (fallbackOk
-            ? `${label} still can't change Gryphon's own security settings. `
-            : `${label} could also change Gryphon's own security settings; Gryphon undoes such changes when each reply ends. `) +
-        _restoreHint(reason);
+    const msg = _holdsWithoutCheck(kind, options)
+        ? `Protected Mode is on, but Gryphon's check for ${label} isn't running (${_plainCause(reason)}). In Plan, ${label} runs in its own ` +
+            "read-only mode; other modes won't start."
+        : `Protected Mode is on, but Gryphon's checks for ${label} aren't running (${_plainCause(reason)}), ` +
+            "so protected files and commands won't ask for approval in this chat. " +
+            (fallbackOk
+                ? `${label} still can't change Gryphon's own security settings. `
+                : `${label} could also change Gryphon's own security settings; Gryphon undoes such changes when each reply ends. `) +
+            _restoreHint(reason);
     console.warn(`[gryphon/hooks] full hooks unavailable for ${kind}: ${reason} (store-guard fallback ${fallbackOk ? "on" : "off"})`);
     // R44 SF-4: the fallback's outcome is part of the key — losing the store
     // guard later must not hide behind the earlier "still protected" notice.
@@ -329,7 +389,7 @@ function prepareSpawn({ kind, plugin, options = {} }) {
             return { ...empty, degradationReason: reason, details, mode: "full", ...extra };
         }
         const built = _storeGuardExtras(kind, adapter, pf.nodePath, options);
-        _noticeFullDegraded(kind, reason, built.ok, options);
+        _noticeFullDegraded(kind, reason, built.ok, options, plugin);
         if (!built.ok)
             return { ...empty, degradationReason: reason, details, mode: "full", ...extra };
         return {

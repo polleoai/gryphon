@@ -56,9 +56,9 @@ We'll keep you updated at each step. Credit (with your consent) is given in the 
 
 ## Known safety boundaries
 
-- **Vault scope**: the `resolveVaultPath` check (`src/providers/sdk/tools/path-utils.js`) rejects any path that resolves outside the vault root, including via `..` traversal, symlink escape, and URL-encoded variants. Enforced before any file I/O and independent of the active permission mode.
+- **Vault scope**: the `resolveVaultPath` check (`src/providers/sdk/tools/path-utils.js`) rejects any path that resolves outside the vault root, including via `..` traversal, symlink escape, and URL-encoded variants. Enforced before any file I/O and independent of the active permission mode. This covers the file tools Gryphon runs itself (API modes). Command-line assistants run on your computer and can read files outside the vault.
 - **Network restrictions**: WebFetch rejects URLs that resolve to private / loopback / cloud-metadata IP ranges before sending the request. Enforced as a fail-closed DNS-resolution check.
-- **Protected-pattern modal**: matches against `DEFAULT_PROTECTED_PATHS` and `DEFAULT_PROTECTED_COMMANDS` always show an approval modal regardless of permission mode (see README "Built-in security" section for the two-axis design).
+- **Protected-pattern modal**: matches against `DEFAULT_PROTECTED_PATHS` and `DEFAULT_PROTECTED_COMMANDS` always show an approval modal in chats that use an API key, regardless of permission mode. Command-line assistants differ: see README, Permission modes (see README "Built-in security" section for the two-axis design).
 - **IPC socket** (Unix): created with `0600` permissions in `$TMPDIR`, accessible only to the process owner. Named pipe (Windows): identifier is randomized per session.
 - **Fail-closed hooks**: PreToolUse and SessionStart hooks deny on any IPC error, crash, or wall-clock timeout rather than silently allowing. Defense in depth against a crashed plugin leaving the CLI unprotected.
 

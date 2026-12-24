@@ -4,12 +4,39 @@ All notable changes to the Gryphon Obsidian plugin are documented here. Format f
 
 > **Project history:** This plugin was originally developed as **Hermes** through pre-1.0 milestones and was briefly published under that name at v1.0.0. It was renamed to **Gryphon** in 2026-04 to avoid confusion with the unrelated Hermes agentic system. The Gryphon v1.0.0 release is the same code as the Hermes v1.0.0 release with a name change. CHANGELOG entries below referencing "Hermes" reflect what the project was called at the time of those releases.
 
+## [2.14.2] — 2026-12-23
+
+**A security update. Please install it if you use Codex, Gemini CLI or Antigravity through Gryphon.** Chats that use an API key are not affected.
+
+These assistants could change files or run commands without asking you, although you had chosen a permission mode that should ask. This release starts them only where they are held back, or in YOLO, where you chose not to be asked. That takes something away for now: Codex can't edit your notes in Prompt and Safe. In a later release, it will ask you before each change instead.
+
+### Security
+
+- **Codex can only read unless you choose YOLO.** In Prompt and Safe, Codex changed files in your vault and ran commands without asking (Gryphon 1.3.0 to 2.14.1). Now it runs in its own read-only mode there, as it does in Plan. That mode doesn't limit where it reads, so Codex can also read files outside your vault.
+- **If you installed Gryphon from Obsidian's directory and Protected Mode is on, Codex starts only in Plan.** The files that let Gryphon check each action were never part of those installs. Without them, protected files wouldn't be safe from Codex in YOLO either. Gryphon now says so instead of starting it.
+- **Codex no longer gets the apps of your ChatGPT account unless you choose YOLO.** That includes mail and drives you connected, browser and computer control, image generation and helper agents. Until now it had them in every mode, Plan included.
+- **Gemini CLI doesn't start with Protected Mode on.** Current versions ignore Gryphon's check. With Protected Mode off, it can't run commands, and in Safe and YOLO it can edit files in your vault without asking. It also doesn't start if your vault has a `.gemini` folder, or if there is a `.env` file in the vault or in a folder between it and your home folder: Gemini reads those, and they could run programs or send your chat elsewhere. We couldn't test this with a real Gemini account. You can use Gemini with a Google API key instead.
+- **With Protected Mode off, Antigravity starts only in YOLO, and then nothing asks.** Through 2.14.1 it acted without asking in every other mode, Plan included.
+
+### Known gaps
+
+- **Claude Code in Safe can still change files outside your vault without asking** if you installed Gryphon from its source folder. Choose Prompt instead: there, Gryphon asks before each change.
+- **While Antigravity is answering in Gryphon, your own `agy` commands in a terminal go through Gryphon's check, too.** With Protected Mode off, that can mean `agy` doesn't ask you there before it acts. Don't use `agy` in a terminal during such an answer. If Obsidian crashes in the middle of an answer, this stays until you open Obsidian with Gryphon again. If you installed Gryphon from its source folder and Protected Mode is on, your own `agy` commands are refused after a crash. Earlier versions do the same, in more modes. To clear it without Obsidian, remove the entries `gryphon` and `gryphon-store-guard` from `~/.gemini/config/hooks.json`.
+- If you change the permission mode in another Obsidian window while an assistant is answering, that answer still follows the old mode. A change in the same window stops the chat at once.
+- **Gryphon can say that Gemini CLI isn't found although it's installed.** Gryphon waits 1.5 seconds for it to answer. That can be too short when a virus scanner checks Gemini's files first, for example after an update. Gryphon doesn't start it then. Send your message again. If you set the path to an assistant yourself and it answers too slowly, Gryphon can also use another installed copy. Version 2.14.1 does the same. We plan to fix this in the next update.
+
+### Changed
+
+- The permission menu and the chat say what Codex, Gemini CLI and Antigravity can really do in each mode.
+- For apps that embed Gryphon: the chat view's `describePermissionMode` option supplies your own text for the permission menu. Passing `security` to a provider without a plugin now counts as asking for protection. Outside YOLO, Codex runs without account apps, image generation and helper agents for apps that use Gryphon's packages, too, and arguments that switch such features on or widen its sandbox are dropped. Gemini arguments that approve tools are dropped in every mode.
+
 ## [2.14.1] — 2026-12-23
 
 Antigravity works again, Gryphon finds the current Claude Code on a Mac, and cost estimates follow each model's real price. There is no public 2.14.0: everything planned for it is in this release.
 
 ### Things to know
 
+- **On Linux older than 5.13, Codex now starts only if you choose full access.** Codex's sandbox limits what Codex can change on your computer, and Gryphon requires Linux 5.13 or newer for it. On older Linux (Debian 11 and Ubuntu 20.04, for example, with their original kernels), Gryphon 1.3.0 through 2.13.1 started Codex chats with full access to your computer instead, in every permission mode, Plan included. The chat never said so: only the 1.3.0 release notes and the developer console did. Gryphon now refuses to start Codex there and tells you why. To keep using Codex, update to Linux 5.13 or newer. If you accept Codex having full access to your computer, you can switch Gryphon's permission mode to YOLO.
 - **Some saved models were switched to a model that costs more, without telling you.** When a model leaves Gryphon's menu, Gryphon moves a saved choice of it to its successor. Earlier releases did this silently. These moves switched you to a model with a higher price (USD per million input / output tokens):
   - `o3` → GPT-6.1 Sol (`gpt-6.1-sol`): $2.00 / $8.00 → $2.00 / $10.00
   - `o3-mini` → GPT-6.1 Sol (`gpt-6.1-sol`): $1.10 / $4.40 → $2.00 / $10.00
@@ -42,6 +69,9 @@ Antigravity works again, Gryphon finds the current Claude Code on a Mac, and cos
 
 ### Security
 
+- **On older Linux, Codex no longer gets full access without your choice.** This is the older-Linux change described under *Things to know*. macOS and Windows were not affected.
+- **Gryphon now sets Codex's sandbox on every message.** It used to set it only on a chat's first message. In 2.13.1 with Codex 0.145.0 on macOS, later messages in a Plan chat could edit files in your vault. A YOLO chat, in turn, lost full access after its first message, and now keeps it.
+- **For apps that embed Gryphon:** Gryphon now drops the known arguments that would switch off its checks in Codex chats, or widen Codex's sandbox outside YOLO mode, and logs it.
 - **A dependency update.** protobufjs, which Google's API client uses, moves from 7.6.5 to 7.6.6, which fixes two advisories (GHSA-vr58-973w-rrxh, GHSA-85hq-9rm8-3w8q).
 
 ## [2.13.1] — 2026-11-17

@@ -220,20 +220,29 @@ modal. To allow a category consistently, uncheck the pattern in Gryphon
 Settings — switching permission mode to YOLO won't bypass a match
 while Protected Mode is ON.
 
-### SDK and CLI behave identically
+### Command-line assistants are different
 
-Protected Mode and Auto-deny work the same way regardless of which
-provider Gryphon is using (SDK or local CLI). Both read the same
-settings and produce the same user-visible outcome. The enforcement
-mechanism differs internally (SDK uses in-process checks; CLI uses
-hooks or a deny-list settings file passed to Claude Code), but you
-don't need to think about that.
+Everything above describes chats that use an API key. Command-line
+assistants run on your computer with their own rules, and Gryphon can't
+yet ask you about everything they do:
 
-### Vault-only access
+- **Claude Code**: if you installed Gryphon from Obsidian's directory,
+  Claude Code follows its own permission rules. It refuses what would
+  need your approval, and it can't change protected files.
+- **Codex** can only read in Prompt, Safe and Plan, but anywhere on your
+  computer. In YOLO it acts without asking. If you installed Gryphon from
+  Obsidian's directory and Protected Mode is on, it starts only in Plan.
+- **Gemini CLI** doesn't start with Protected Mode on. With it off, it
+  can't run commands, and in Safe and YOLO it may edit your notes.
+- **Antigravity** with Protected Mode off starts only in YOLO, and then
+  nothing asks. If you installed Gryphon from Obsidian's directory, it
+  doesn't start with Protected Mode on.
 
-Even in YOLO mode, file paths are validated against your vault root.
-Claude can never read or write outside the vault, regardless of any
-prompt-injection attempt.
+### Files outside your vault
+
+With an API key, Gryphon's file tools can't leave your vault, in any
+mode. Shell commands and command-line assistants (Claude Code, Codex,
+Gemini, Antigravity) can reach the rest of your computer.
 
 ### Protecting your own content folders
 

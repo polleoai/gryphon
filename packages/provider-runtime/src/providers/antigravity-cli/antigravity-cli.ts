@@ -360,7 +360,7 @@ function _plainAgyCause(reason: string | undefined): string {
   const refusal = launcherRefusalText(r);
   if (refusal) return refusal.cause;
   if (/ipc server/i.test(r)) return "Gryphon's approval service isn't running";
-  if (/plugin dir|hook scripts missing/i.test(r)) return "some of Gryphon's files are missing";
+  if (/plugin dir|hook scripts missing/i.test(r)) return "this install of Gryphon is missing it";
   if (/store-guard script/i.test(r)) return "Gryphon couldn't write to its settings folder";
   if (/node binary/i.test(r)) return "Node.js wasn't found on this computer";
   if (/hooks\.json|couldn't install|returned null|threw/i.test(r)) return "Gryphon couldn't add its check to Antigravity's hook settings";
@@ -368,12 +368,13 @@ function _plainAgyCause(reason: string | undefined): string {
 }
 
 /** QA P2-1/P2-2: the fix that matches the cause. */
-function _agyFix(reason: string | undefined): string {
+function _agyFix(reason: string | undefined, repairable = true): string {
+  if (!repairable) return "Choose another assistant.";
   const r = String(reason || "");
   const refusal = launcherRefusalText(r);
   if (refusal) return refusal.fix;
   if (/ipc server/i.test(r)) return "Restart Obsidian so Gryphon's approval service starts again.";
-  if (/plugin dir|hook scripts missing/i.test(r)) return "Reinstall or update Gryphon — a sync tool may have renamed its files.";
+  if (/plugin dir|hook scripts missing/i.test(r)) return "Choose another assistant.";
   if (/node binary/i.test(r)) return "Install Node.js (or add it to your PATH), then restart Obsidian.";
   if (/store-guard script/i.test(r)) return "Make Gryphon's settings folder writable, then start a new chat.";
   return "Check that Antigravity's hook settings file (~/.gemini/config/hooks.json) is valid and writable, then start a new chat.";
@@ -513,19 +514,47 @@ class AntigravityCliProvider {
    *    console.warn nobody reads while auto-approve stayed on. Refuse, so
    *    the next occurrence is visible instead of silent.
    */
+  /** Whether this install and this host could run Gryphon's check at all; if not, no repair is worth naming. */
+  _checkCanRun(): boolean {
+    const plugin = this.options?.plugin as { ipcServer?: unknown } | null | undefined;
+    return !!plugin && plugin.ipcServer !== undefined && !dispatcher.checkFilesMissing(plugin);
+  }
+
+  /** Whether the host's code, not the user, decided Protected Mode: then "turn it on" is no help. */
+  _hostSetsProtection(): boolean {
+    const o = (this.options as { securityOverrides?: Record<string, unknown> } | undefined)?.securityOverrides;
+    const source = (this.options?.security as { source?: Record<string, unknown> } | undefined)?.source;
+    return (!!o && o.protectedMode !== undefined) || (!!source && source.protectedMode === "override");
+  }
+
   _autoApproveDecision(hookExtras: HookExtras): { autoApprove: boolean; refuse: boolean; message: string } {
     const plugin = this.options?.plugin;
-    if (!plugin) {
+    // A program that passes neither a host nor security values never asked for
+    // Gryphon's protection. One that passes either did.
+    if (!plugin && !this.options?.security) {
       return { autoApprove: false, refuse: false, message: "" };
     }
     // R43-7: a store-guard FALLBACK (Protected Mode on, full checks down)
     // only stops writes to Gryphon's own settings — not enough to run agy
     // with every tool auto-approved under Protected Mode.
-    if (hookExtras?.ok && hookExtras.mode !== "store-guard-fallback") {
+    // Only the full check, by name, may stand in for agy's own approvals: it is
+    // the only one that sees every call. (Through 2.14.1 the settings guard that
+    // runs with Protected Mode off counted too, so agy acted unasked, in Plan as well.)
+    if (hookExtras?.ok && hookExtras.mode === "full") {
       return { autoApprove: true, refuse: false, message: "" };
     }
     // Issue #29: the spawn's security snapshot, never the vault's data.json.
-    if (securityInputsOf({ security: this.options?.security, plugin }).protectedMode === false) {
+    const protectedOff = securityInputsOf({ security: this.options?.security, plugin }).protectedMode === false;
+    if (protectedOff) {
+      // Nobody can ask here, and agy doesn't hold back by itself: started
+      // without a terminal and with its own approvals on, 1.6.3 still ran a
+      // command that writes a file (seen live). So only YOLO, the user's choice
+      // not to be asked.
+      if (this.options?.permissionMode !== "bypassPermissions") {
+        return { autoApprove: false, refuse: true, message:
+          "Gryphon won't start Antigravity here: Protected Mode is off, so nobody can ask you before it changes files or runs " +
+          "commands. " + (this._hostSetsProtection() || !this._checkCanRun() ? "Pick" : "Turn Protected Mode on, or pick") + " YOLO if you accept that nothing asks, dangerous commands included." };
+      }
       // Protected Mode off still keeps the store guard. Run without it only
       // when Node.js is missing (nothing could restore it); a guard that
       // failed for any other reason — e.g. a hooks.json corrupted by the
@@ -549,14 +578,14 @@ class AntigravityCliProvider {
       message:
         "Gryphon won't start Antigravity without its safety check: Antigravity can't ask you before " +
         "each action, so this check is what protects your files in Protected Mode " +
-        `(${_plainAgyCause(hookExtras?.degradationReason)}). ${_agyFix(hookExtras?.degradationReason)}` +
+        `(${_plainAgyCause(hookExtras?.degradationReason)}). ${_agyFix(hookExtras?.degradationReason, this._checkCanRun())}` +
         // Review: a launcher problem in the user folder or Node.js path also
         // stops the check that runs with Protected Mode off — don't send the
         // user from one refusal to another. A vault-path problem doesn't
         // (that check doesn't live in the vault), so it keeps the option.
-        (launcherRefusalText(hookExtras?.degradationReason) && !/short name: vault\)/.test(String(hookExtras?.degradationReason))
+        (this._hostSetsProtection() || launcherRefusalText(hookExtras?.degradationReason) && !/short name: vault\)/.test(String(hookExtras?.degradationReason))
           ? ""
-          : " Or turn off Protected Mode in Settings to run Antigravity without it."),
+          : " Or turn off Protected Mode in Settings and pick YOLO, if you accept that nothing asks."),
     };
   }
 
@@ -605,7 +634,11 @@ class AntigravityCliProvider {
     // other three CLI providers use, so a multi-provider consumer can pass
     // a shared extraArgs without failing this spawn on another CLI's flags.
     if (this.options.extraArgs && Array.isArray(this.options.extraArgs)) {
-      const { filtered, dropped } = filterExtraArgs(this.options.extraArgs, "antigravity-cli");
+      const { filtered: kept, dropped } = filterExtraArgs(this.options.extraArgs, "antigravity-cli");
+      // Only _autoApproveDecision may switch agy's own approvals off.
+      const own = (a: unknown) => /^--dangerously-skip-permissions\b/.test(String(a));
+      const filtered = kept.filter((a: string) => !own(a));
+      dropped.push(...kept.filter(own));
       if (dropped.length > 0) {
         console.error(
           `[gryphon/antigravity-cli] Dropped ${dropped.length} cross-provider flag(s) ` +

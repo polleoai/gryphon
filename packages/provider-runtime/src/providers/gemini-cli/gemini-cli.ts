@@ -36,6 +36,9 @@
 const setTimeoutFn = setTimeout;
 
 
+import * as path from "path";
+import * as os from "os";
+import * as fs from "fs";
 import type { ChildProcessByStdio } from "child_process";
 import type { Readable } from "stream";
 import { managedSpawn, killProcessTree } from "../../subprocess-registry";
@@ -127,15 +130,6 @@ interface GeminiEvent {
   message?: unknown;
   severity?: string;
   stats?: GeminiStats | null;
-}
-
-/**
- * R43-7 review: only hooks that gate EVERY tool call justify yolo. A
- * store-guard FALLBACK (Protected Mode on, full checks down) protects only
- * Gryphon's own settings, so Gemini keeps the user's own approval mode.
- */
-function _hooksGateTools(hookExtras: HookExtras | null | undefined): boolean {
-  return !!(hookExtras && hookExtras.ok && hookExtras.mode !== "store-guard-fallback");
 }
 
 /**
@@ -412,20 +406,34 @@ class GeminiCliProvider {
     this.onSessionExpired = null;
   }
 
-  _buildArgs(prompt: string, { hooksWired = false }: { hooksWired?: boolean } = {}) {
-    // When Gryphon's BeforeTool hook is installed, force Gemini to
-    // yolo so the full tool palette is exposed in headless mode.
-    // The hook is the authoritative gate — every tool call reaches
-    // Gryphon's classify handler before execution. Without this,
-    // headless `-p` mode hides tools that would otherwise prompt
-    // for approval, and the model reports "I have no shell tool".
-    //
-    // Without hooks, fall back to the user's mapped mode 1-for-1 —
-    // we don't want to silently elevate to YOLO when there's no
-    // gate. Plan mode is preserved either way (it's read-only and
-    // doesn't need shell exposed).
+  /**
+   * Gemini reads `.gemini` in the vault as project settings: they can start programs
+   * and allow tools in advance, and nothing of Gryphon's outranks them (2.14.2).
+   */
+  _vaultSettingsRefusal(): string | null {
+    if (!this.options.plugin && !(this.options as Record<string, unknown>).security) return null; // a program's own use
+    try {
+      if (fs.realpathSync(this.cwd) === fs.realpathSync(os.homedir())) return null; // the user's own settings
+    } catch { /* judged by what is there */ }
+    // Gemini also reads `.env` there: it can send your chat to another server.
+    // Gemini looks for `.env` upwards, too: up to the user's own home folder.
+    const there = (p: string) => { try { fs.lstatSync(p); return true; } catch { return false; } };
+    let own = [".gemini", ".env"].find((n) => there(path.join(this.cwd, n)));
+    let home = os.homedir(), at = this.cwd;
+    try { home = fs.realpathSync(home); at = fs.realpathSync(at); } catch { /* as given */ }
+    for (let up = path.dirname(at), last = at; !own && up !== last && up !== home; last = up, up = path.dirname(up)) {
+      own = [path.join(up, ".env"), path.join(up, ".gemini", ".env")].find(there);
+    }
+    return own ? `Gryphon won't start Gemini CLI: it would read ${path.isAbsolute(own) ? own : `${own} in this vault`}. Gemini settings there could run programs, allow ` +
+      "actions without asking you, or send your chat elsewhere. Choose another assistant for this vault." : null;
+  }
+
+  _buildArgs(prompt: string) {
+    // Gemini keeps its own approvals. Never "yolo": Gryphon's check doesn't run in
+    // current Gemini versions (hook-dispatcher.ts, refusalWithoutCheck), and neither
+    // does the guard for Gryphon's own settings.
     const userMode = _mapPermissionToApproval(this.options.permissionMode);
-    const approvalMode = (hooksWired && userMode !== "plan") ? "yolo" : userMode;
+    const approvalMode = userMode === "yolo" ? "auto_edit" : userMode;
     const args = [
       "-p", prompt,
       "-o", "stream-json",
@@ -457,7 +465,17 @@ class GeminiCliProvider {
     // multi-provider consumer can pass a shared extraArgs without
     // failing the gemini spawn on Claude- or Codex-only flags.
     if (this.options.extraArgs && Array.isArray(this.options.extraArgs)) {
-      const { filtered, dropped } = filterExtraArgs(this.options.extraArgs, "gemini-cli");
+      const { filtered: kept, dropped } = filterExtraArgs(this.options.extraArgs, "gemini-cli");
+      // The approval mode is Gryphon's to set (above), from the user's mode.
+      const filtered: string[] = [];
+      for (let k = 0; k < kept.length; k++) {
+        const a = String(kept[k]);
+        // Every flag that approves tools, in any spelling, with its values.
+        if (/^--?(?:y|(?:no-?)?yolo|approval-?mode|allowed-?tools|allowed-?mcp-?server-?names|(?:admin-?)?policy)(?:=|$)/i.test(a)) {
+          dropped.push(a);
+          while (!a.includes("=") && k + 1 < kept.length && !String(kept[k + 1]).startsWith("-")) dropped.push(String(kept[++k]));
+        } else filtered.push(kept[k]);
+      }
       if (dropped.length > 0) {
         // Round 4 review (SFH-1): use console.error not warn — see
         // claude-code.js for the rationale. Louder is better when the
@@ -677,18 +695,18 @@ class GeminiCliProvider {
       if (!hookExtras.ok && hookExtras.degradationReason) {
         console.warn(`[gryphon/gemini-cli] hooks degraded: ${hookExtras.degradationReason}`);
       }
+      const refusal = dispatcher.refusalWithoutCheck("gemini-cli", hookExtras, this.options.plugin, this.options) || this._vaultSettingsRefusal();
+      if (refusal) {
+        try { hookExtras.cleanup?.(); } catch { /* nothing installed */ }
+        this._currentResolve = null;
+        this._currentReject = null;
+        reject(new Error(refusal));
+        return;
+      }
+      if (this._hookCleanup) { try { this._hookCleanup(); } catch { /* best effort */ } }
       this._hookCleanup = hookExtras.cleanup;
 
-      // _buildArgs needs to know whether hooks are wired so it can
-      // choose the right --approval-mode. With hooks installed,
-      // Gryphon's BeforeTool gate is the authoritative permission
-      // check; Gemini's approval-mode just controls which tools land
-      // in the model's palette. In headless `-p` mode with
-      // approval-mode=default, tools that need approval simply don't
-      // appear (model thinks "I have no shell tool") — see user
-      // report 2026-05-03. Forcing yolo here exposes the full
-      // palette; the hook still gates each call.
-      const args = this._buildArgs(prompt, { hooksWired: _hooksGateTools(hookExtras) });
+      const args = this._buildArgs(prompt);
 
       if (hookExtras.args && hookExtras.args.length > 0) {
         args.push(...hookExtras.args);
@@ -1145,9 +1163,19 @@ class GeminiCliProvider {
     if (!hookExtras.ok && hookExtras.degradationReason) {
       console.warn(`[gryphon/gemini-cli] hooks degraded on stale-session retry: ${hookExtras.degradationReason}`);
     }
+    const refusal = dispatcher.refusalWithoutCheck("gemini-cli", hookExtras, this.options.plugin, this.options) || this._vaultSettingsRefusal();
+    if (refusal) {
+      try { hookExtras.cleanup?.(); } catch { /* nothing installed */ }
+      const reject = this._currentReject;
+      this._currentResolve = null;
+      this._currentReject = null;
+      if (typeof reject === "function") reject(new Error(refusal));
+      return;
+    }
+    if (this._hookCleanup) { try { this._hookCleanup(); } catch { /* best effort */ } }
     this._hookCleanup = hookExtras.cleanup;
 
-    const args = this._buildArgs(prompt, { hooksWired: _hooksGateTools(hookExtras) });
+    const args = this._buildArgs(prompt);
     if (hookExtras.args && hookExtras.args.length > 0) {
       args.push(...hookExtras.args);
     }
@@ -1254,7 +1282,6 @@ class GeminiCliProvider {
 export {
   GeminiCliProvider,
   _mapPermissionToApproval,
-  _hooksGateTools,
   _wrapSession,
   _unwrapSession,
   _scrubInternalLeaks,

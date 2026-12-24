@@ -212,6 +212,17 @@ class CodexSandboxUnavailableError extends Error {
 }
 exports.CodexSandboxUnavailableError = CodexSandboxUnavailableError;
 /**
+ * Codex features that act outside its sandbox: the apps and plugins of the user's
+ * ChatGPT account (mail, drives), a browser, the computer itself, helpers. `codex
+ * exec` can't ask about them, so outside YOLO they're off (2.14.2). Codex ignores a
+ * name it doesn't know, so one list serves every version.
+ */
+const _BEYOND_SANDBOX = [
+    "apps", "enable_mcp_apps", "plugins", "remote_plugin", "browser_use", "browser_use_external", "browser_use_full_cdp_access",
+    "in_app_browser", "computer_use", "image_generation", "multi_agent", "multi_agent_v2",
+    "connectors", "collab", // older names of apps and multi_agent
+];
+/**
  * #55 review: consumer extraArgs can't weaken Codex's confinement.
  *  - Always dropped, YOLO included: flags that switch off Gryphon's hooks or
  *    the vault-untrusted config (`--ignore-user-config`,
@@ -223,7 +234,7 @@ exports.CodexSandboxUnavailableError = CodexSandboxUnavailableError;
  *    `--yolo`, `--full-auto`, `--add-dir`, `-c sandbox*`).
  * Flags that take a value drop it too.
  */
-const _SANDBOX_FLAGS_WITH_VALUE = new Set(["--sandbox", "-s", "--add-dir"]);
+const _SANDBOX_FLAGS_WITH_VALUE = new Set(["--sandbox", "-s", "--add-dir", "--profile", "-p"]);
 const _SANDBOX_FLAGS_BARE = new Set(["--dangerously-bypass-approvals-and-sandbox", "--yolo", "--full-auto"]);
 const _HOOK_FLAGS_BARE = new Set(["--ignore-user-config", "--dangerously-bypass-hook-trust"]);
 function _stripSandboxOverrides(args, permissionMode) {
@@ -231,9 +242,10 @@ function _stripSandboxOverrides(args, permissionMode) {
     const filtered = [];
     const dropped = [];
     const configKey = (kv) => (typeof kv === "string" ? kv.trim().replace(/^["']/, "").toLowerCase() : "");
-    const hookConfig = (kv) => /^(projects|features\.(codex_)?hooks)/.test(configKey(kv));
-    const sandboxConfig = (kv) => /^sandbox/.test(configKey(kv));
-    const blockedConfig = (kv) => hookConfig(kv) || (!yolo && sandboxConfig(kv));
+    const hookConfig = (kv) => /^(projects|features\s*=|features\.(codex_)?hooks)/.test(configKey(kv));
+    const sandboxConfig = (kv) => /^(?:sandbox|default_permissions|permissions|profiles?\b)/.test(configKey(kv));
+    const featureOn = (kv) => /^features\./.test(configKey(kv)) && !/=\s*false\s*$/.test(configKey(kv));
+    const blockedConfig = (kv) => hookConfig(kv) || (!yolo && (sandboxConfig(kv) || featureOn(kv)));
     for (let i = 0; i < args.length; i++) {
         const a = String(args[i]);
         const eq = a.indexOf("=");
@@ -244,6 +256,14 @@ function _stripSandboxOverrides(args, permissionMode) {
             dropped.push(a);
             continue;
         }
+        if (flag === "--enable") {
+            // Codex applies --enable after every -c, so one here would win. Outside YOLO
+            // none gets through: Codex knows its features by older names, too.
+            if (!yolo) {
+                takeValue();
+                continue;
+            }
+        }
         if (flag === "--disable") {
             const val = eq > 0 ? a.slice(eq + 1) : args[i + 1];
             if (/^\s*(codex_)?hooks\b/i.test(String(val ?? ""))) {
@@ -251,10 +271,10 @@ function _stripSandboxOverrides(args, permissionMode) {
                 continue;
             }
         }
-        if (!yolo && _SANDBOX_FLAGS_BARE.has(flag)) {
+        if (!yolo && (_SANDBOX_FLAGS_BARE.has(flag) || /^-[sp]./.test(a))) {
             dropped.push(a);
             continue;
-        }
+        } // `-pwide` too
         if (!yolo && _SANDBOX_FLAGS_WITH_VALUE.has(flag)) {
             takeValue();
             continue;
@@ -461,6 +481,15 @@ class CodexProvider {
         this.onSessionExpired = null;
     }
     /**
+     * Whether this is a program's own use of the provider, without a host or
+     * security values: it keeps the sandbox its own permissionMode names. In every
+     * other chat Codex may only read outside YOLO: it reports "bypassPermissions"
+     * with each call, so this version's check protects files but can't ask per mode.
+     */
+    _keepsOwnSandbox() {
+        return !this.options.plugin && !this.options.security;
+    }
+    /**
      * Build the argv for one `codex exec` (or `codex exec resume`) spawn.
      * Each turn rebuilds args from scratch — the process is one-shot, so
      * we don't carry argv state between turns.
@@ -484,7 +513,8 @@ class CodexProvider {
         args.push("--json", "--skip-git-repo-check");
         // The sandbox applies to EVERY turn, resumed or not (#55). Computed
         // first so a host that can't run it refuses on resume too.
-        const sandbox = _mapPermissionToSandbox(this.options.permissionMode);
+        const mode = this._keepsOwnSandbox() || this.options.permissionMode === "bypassPermissions" ? this.options.permissionMode : "plan";
+        const sandbox = _mapPermissionToSandbox(mode);
         // Fresh-session-only flags. `--sandbox`, `-C` and `--add-dir` are
         // rejected by `codex exec resume` (Codex CLI v0.128.0), so a resumed
         // turn sets the sandbox through config instead: without it Codex keeps
@@ -524,6 +554,10 @@ class CodexProvider {
             }
             args.push(...filtered);
         }
+        // Last, so nothing above can turn them back on.
+        if (this.options.permissionMode !== "bypassPermissions")
+            for (const f of _BEYOND_SANDBOX)
+                args.push("-c", `features.${f}=false`);
         // Prompt as the trailing positional. Use `--` separator to prevent
         // a prompt that begins with `-` from being parsed as a flag.
         args.push("--", prompt);
@@ -708,17 +742,6 @@ class CodexProvider {
                 plugin.consumeForceFreshSpawn("codex-cli")) {
                 this.sessionId = null;
             }
-            let args;
-            try {
-                args = this._buildArgs(prompt);
-            }
-            catch (e) {
-                // #55: the sandbox can't run here — refuse before anything spawns.
-                this._currentResolve = null;
-                this._currentReject = null;
-                reject(e instanceof Error ? e : new Error(String(e)));
-                return;
-            }
             // HookDispatcher: install Gryphon's pre/post-tool-use hooks for
             // this spawn. On success, we get an env overlay (CODEX_HOME) that
             // makes Codex pick up our hook config. On degraded result we fall
@@ -732,8 +755,43 @@ class CodexProvider {
             if (!hookExtras.ok && hookExtras.degradationReason) {
                 console.warn(`[gryphon/codex-cli] hooks degraded: ${hookExtras.degradationReason}`);
             }
+            const refusal = gryphon_protect_1.hookDispatcher.refusalWithoutCheck("codex-cli", hookExtras, this.options.plugin, this.options);
+            if (refusal) {
+                try {
+                    hookExtras.cleanup?.();
+                }
+                catch { /* nothing installed */ }
+                this._currentResolve = null;
+                this._currentReject = null;
+                reject(new Error(refusal));
+                return;
+            }
             _ensureProjectUntrusted(hookExtras, this.cwd);
+            if (this._hookCleanup) {
+                try {
+                    this._hookCleanup();
+                }
+                catch { /* best effort */ }
+            }
             this._hookCleanup = hookExtras.cleanup;
+            let args;
+            try {
+                args = this._buildArgs(prompt);
+            }
+            catch (e) {
+                // #55: the sandbox can't run here — refuse, and undo this spawn's hooks.
+                if (this._hookCleanup) {
+                    try {
+                        this._hookCleanup();
+                    }
+                    catch { /* best effort */ }
+                    this._hookCleanup = null;
+                }
+                this._currentResolve = null;
+                this._currentReject = null;
+                reject(e instanceof Error ? e : new Error(String(e)));
+                return;
+            }
             // Merge any hook-supplied args at the end of argv. None today
             // (Codex picks up hooks via env), but the contract supports it.
             if (hookExtras.args && hookExtras.args.length > 0) {
@@ -1027,12 +1085,25 @@ class CodexProvider {
             console.warn(`[gryphon/codex-cli] hooks degraded on stale-session retry: ${hookExtras.degradationReason}`);
         }
         try {
+            const refusal = gryphon_protect_1.hookDispatcher.refusalWithoutCheck("codex-cli", hookExtras, this.options.plugin, this.options);
+            if (refusal)
+                throw new Error(refusal);
             _ensureProjectUntrusted(hookExtras, this.cwd);
         }
         catch (e) {
+            try {
+                hookExtras.cleanup?.();
+            }
+            catch { /* nothing installed */ }
             if (typeof this._currentReject === "function")
                 this._currentReject(e);
             return;
+        }
+        if (this._hookCleanup) {
+            try {
+                this._hookCleanup();
+            }
+            catch { /* best effort */ }
         }
         this._hookCleanup = hookExtras.cleanup;
         let args;

@@ -69,15 +69,6 @@ interface GeminiBag {
     hostAdapter?: HostAdapterLike;
     _spawnOverride?: SpawnOverride;
 }
-/** What the hook dispatcher hands back for one spawn. */
-interface HookExtras {
-    ok: boolean;
-    mode?: string;
-    degradationReason?: string;
-    env?: Record<string, string | undefined>;
-    args?: string[];
-    cleanup?: (() => void) | null;
-}
 /** `gemini -p` spawns with stdio ["ignore", "pipe", "pipe"]. */
 type GeminiProc = ChildProcessByStdio<null, Readable, Readable>;
 interface GeminiStats {
@@ -100,12 +91,6 @@ interface GeminiEvent {
     severity?: string;
     stats?: GeminiStats | null;
 }
-/**
- * R43-7 review: only hooks that gate EVERY tool call justify yolo. A
- * store-guard FALLBACK (Protected Mode on, full checks down) protects only
- * Gryphon's own settings, so Gemini keeps the user's own approval mode.
- */
-declare function _hooksGateTools(hookExtras: HookExtras | null | undefined): boolean;
 /**
  * Map Gryphon's permissionMode to Gemini CLI's --approval-mode flag.
  *
@@ -160,9 +145,12 @@ declare class GeminiCliProvider {
     _staleRecoveryFired?: boolean;
     _hookCleanup?: (() => void) | null;
     constructor(geminiPath: string | GeminiBag, cwd?: string, options?: GeminiOptions);
-    _buildArgs(prompt: string, { hooksWired }?: {
-        hooksWired?: boolean;
-    }): string[];
+    /**
+     * Gemini reads `.gemini` in the vault as project settings: they can start programs
+     * and allow tools in advance, and nothing of Gryphon's outranks them (2.14.2).
+     */
+    _vaultSettingsRefusal(): string | null;
+    _buildArgs(prompt: string): string[];
     _buildEnv(): NodeJS.ProcessEnv;
     send(prompt: string, options?: SendOptions): Promise<Result>;
     /**
@@ -210,4 +198,4 @@ declare class GeminiCliProvider {
     isAlive(): boolean;
     get costIsEstimate(): boolean;
 }
-export { GeminiCliProvider, _mapPermissionToApproval, _hooksGateTools, _wrapSession, _unwrapSession, _scrubInternalLeaks, SESSION_PREFIX, DEFAULT_MODEL, _UNSUPPORTED_CLIENT_MESSAGE, };
+export { GeminiCliProvider, _mapPermissionToApproval, _wrapSession, _unwrapSession, _scrubInternalLeaks, SESSION_PREFIX, DEFAULT_MODEL, _UNSUPPORTED_CLIENT_MESSAGE, };

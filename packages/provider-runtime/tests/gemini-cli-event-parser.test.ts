@@ -265,33 +265,6 @@ test("_buildArgs forwards a forward-compat gemini-* id untouched", () => {
   assert.equal(args[args.indexOf("-m") + 1], "gemini-9.9-turbo-preview");
 });
 
-test("_buildArgs with hooks wired forces approval-mode=yolo so the full tool palette is exposed", () => {
-  // User report 2026-05-03: in headless `-p` mode with
-  // approval-mode=default, Gemini hides tools that would otherwise
-  // prompt for approval — model says "I have no shell tool" and
-  // can't execute anything, so the BeforeTool hook never fires.
-  // With hooks wired, Gryphon's classify handler is the gate, so
-  // upgrading Gemini's approval-mode to yolo is safe.
-  const p = new GeminiCliProvider("/bin/gemini", "/tmp/vault", {
-    permissionMode: "default",
-  });
-  const args = p._buildArgs("hello", { hooksWired: true });
-  const idx = args.indexOf("--approval-mode");
-  assert.equal(args[idx + 1], "yolo");
-});
-
-test("_buildArgs with hooks wired AND plan mode keeps plan (read-only intentional)", () => {
-  // Plan mode is read-only by design — preserve it even when hooks
-  // are wired. The user explicitly opted into a no-side-effects
-  // session; don't silently grant write access.
-  const p = new GeminiCliProvider("/bin/gemini", "/tmp/vault", {
-    permissionMode: "plan",
-  });
-  const args = p._buildArgs("hello", { hooksWired: true });
-  const idx = args.indexOf("--approval-mode");
-  assert.equal(args[idx + 1], "plan");
-});
-
 test("_buildArgs adds --resume with raw session_id (prefix stripped)", () => {
   const p = new GeminiCliProvider("/bin/gemini", "/tmp/vault", {
     resumeSessionId: "gemini-cli-abc-123",

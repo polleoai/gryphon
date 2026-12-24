@@ -2144,4 +2144,7 @@ class GryphonPlugin extends obsidian_1.Plugin {
         }
     }
 }
+// For the release checks only: what they need to start an assistant from the very
+// file that ships (scripts/enforcement-table/table.cjs).
+Object.defineProperty(GryphonPlugin, "releaseCheck", { value: Object.freeze({ createProviderForKind: gryphon_provider_runtime_1.createProviderForKind, PermissionIPCServer: gryphon_protect_2.PermissionIPCServer }) });
 module.exports = GryphonPlugin;

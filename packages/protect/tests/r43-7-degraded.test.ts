@@ -23,14 +23,15 @@ test("R43-7: Protected Mode on, checker down → codex keeps the store guard and
     const r = hd.prepareSpawn({
       kind: "codex-cli",
       plugin: { ipcServer: { isListening: () => false } },
-      options: { security: { protectedMode: true }, hostAdapter: { notify: (m: string) => notices.push(m) } },
+      // Plan: the one mode Codex still starts in without the check (2.14.2).
+      options: { permissionMode: "plan", security: { protectedMode: true }, hostAdapter: { notify: (m: string) => notices.push(m) } },
     });
     try {
       assert.equal(r.ok, true);
       assert.equal(r.mode, "store-guard-fallback");
       assert.match(r.degradationReason, /ipc server not listening/);
       assert.equal(notices.length, 1);
-      assert.match(notices[0], /Protected Mode is on, but Gryphon's checks for Codex aren't running/);
+      assert.match(notices[0], /Protected Mode is on, but Gryphon's check for Codex isn't running .*own read-only mode; other modes won't start/);
       assert.match(fs.readFileSync(r.settingsFile, "utf8"), /store-guard-[0-9a-f]{16}\.js/);
     } finally {
       r.cleanup();
@@ -84,7 +85,8 @@ test("R44 D1: degraded-protection notices use plain words, not internal reasons"
     const r = hd.prepareSpawn({
       kind: "codex-cli",
       plugin: { ipcServer: { isListening: () => false } },
-      options: { security: { protectedMode: true }, hostAdapter: { notify: (m: string) => notices.push(m) } },
+      // Plan: the one mode Codex still starts in without the check (2.14.2).
+      options: { permissionMode: "plan", security: { protectedMode: true }, hostAdapter: { notify: (m: string) => notices.push(m) } },
     });
     try {
       assert.equal(notices.length, 1);
@@ -96,25 +98,34 @@ test("R44 D1: degraded-protection notices use plain words, not internal reasons"
   });
 });
 
-test("QA P2-2: missing hook files say reinstall, not restart", () => {
+test("an install without the check's files: Codex starts only in Plan, and isn't told to reinstall", () => {
   sandbox(() => {
     delete require.cache[require.resolve("../src/hook-dispatcher")];
     const hd = require("../src/hook-dispatcher");
+    const empty = fs.mkdtempSync(path.join(require("os").tmpdir(), "p22-"));
+    const plugin = { ipcServer: { isListening: () => true, socketPath: () => "/tmp/x.sock" }, absolutePluginDir: () => empty };
     const notices: string[] = [];
-    const fs2 = require("fs"), os2 = require("os"), path2 = require("path");
-    const emptyPluginDir = fs2.mkdtempSync(path2.join(os2.tmpdir(), "p22-"));
-    const r = hd.prepareSpawn({
-      kind: "codex-cli",
-      plugin: { ipcServer: { isListening: () => true, socketPath: () => "/tmp/x.sock" }, absolutePluginDir: () => emptyPluginDir },
-      options: { security: { protectedMode: true }, hostAdapter: { notify: (m: string) => notices.push(m) } },
-    });
     try {
-      assert.equal(notices.length, 1);
-      assert.match(notices[0], /Reinstall or update Gryphon/);
-    } finally {
-      r.cleanup();
-      fs2.rmSync(emptyPluginDir, { recursive: true, force: true });
-    }
+      for (const permissionMode of ["default", "acceptEdits", "bypassPermissions", "plan"]) {
+        const options = { permissionMode, security: { protectedMode: true }, hostAdapter: { notify: (m: string) => notices.push(m) } };
+        const r = hd.prepareSpawn({ kind: "codex-cli", plugin, options }); r.cleanup();
+        const why = hd.refusalWithoutCheck("codex-cli", r, plugin, options);
+        if (permissionMode === "plan") { assert.equal(why, null); continue; }
+        assert.match(why, /^Gryphon won't start Codex: .*Use Plan, where Codex can only read, or another assistant\.$/);
+        assert.equal(notices.filter((n) => /Protected Mode is on/.test(n)).length, 0, "the chat says so, no second notice");
+      }
+      // A repair is named only where it brings the check back.
+      const say = (host, reason) => hd.refusalWithoutCheck("codex-cli", { ok: false, degradationReason: reason }, host, { permissionMode: "default", security: { protectedMode: true } });
+      const whole = { ...plugin, absolutePluginDir: () => path.resolve(__dirname, "..", "..", "..") };
+      assert.match(say(whole, "ipc server not listening"), /Use Plan.*another assistant\. Restart Obsidian/);
+      assert.match(say(whole, "no node binary found"), /Use Plan.*another assistant\. Install Node\.js/);
+      assert.match(say(plugin, "no node binary found"), /is missing it.*another assistant\.$/, "Node.js alone wouldn't help here");
+      assert.match(say({ settings: {} }, "ipc server not listening"), /Use Plan.*another assistant\.$/, "an app without the approval service");
+      assert.match(notices.join(), /In Plan, Codex runs in its own read-only mode; other modes won't start/);
+      assert.equal(hd.refusalWithoutCheck("codex-cli", { ok: false }, null, {}), null, "a program that never asked for protection");
+      assert.match(hd.refusalWithoutCheck("gemini-cli", { ok: true, mode: "full" }, plugin, { security: { protectedMode: true } }), /won't start Gemini CLI/);
+      assert.equal(hd.refusalWithoutCheck("gemini-cli", { ok: false }, plugin, { security: { protectedMode: false } }), null);
+    } finally { fs.rmSync(empty, { recursive: true, force: true }); }
   });
 });
 
@@ -122,12 +133,10 @@ test("#35 (QA P3-2): after full protection comes back, a new degradation is repo
   sandbox(() => {
     delete require.cache[require.resolve("../src/hook-dispatcher")];
     const hd = require("../src/hook-dispatcher");
-    const path2 = require("path");
     const notices: string[] = [];
-    const opts = { security: { protectedMode: true }, hostAdapter: { notify: (m: string) => notices.push(m) } };
+    const opts = { permissionMode: "plan", security: { protectedMode: true }, hostAdapter: { notify: (m: string) => notices.push(m) } };
     const down = { ipcServer: { isListening: () => false } };
-    const repoRoot = path2.resolve(__dirname, "..", "..", "..");
-    const up = { ipcServer: { isListening: () => true, socketPath: () => "/tmp/x.sock" }, absolutePluginDir: () => repoRoot };
+    const up = { ipcServer: { isListening: () => true, socketPath: () => "/tmp/x.sock" }, absolutePluginDir: () => path.resolve(__dirname, "..", "..", "..") };
     hd.prepareSpawn({ kind: "codex-cli", plugin: down, options: opts }).cleanup();
     hd.prepareSpawn({ kind: "codex-cli", plugin: down, options: opts }).cleanup();
     assert.equal(notices.length, 1, "deduplicated while still degraded");
