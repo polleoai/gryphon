@@ -12,7 +12,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { resolveVaultPath, PathOutsideVaultError } from "@polleoai/gryphon-protect";
+import { ownFolder, resolveVaultPath, OWN_FOLDER_REFUSAL, PathOutsideVaultError } from "@polleoai/gryphon-protect";
 
 interface GlobInput {
   pattern?: string;
@@ -64,6 +64,9 @@ async function execute(input: GlobInput, ctx: GlobToolContext) {
     return _error(String((e as Error).message || e));
   }
 
+  const own = ownFolder(ctx);
+  if (own.holds(searchRoot)) return _error(OWN_FOLDER_REFUSAL);
+
   let regex: RegExp;
   try {
     regex = _globToRegex(pattern);
@@ -88,6 +91,7 @@ async function execute(input: GlobInput, ctx: GlobToolContext) {
       // Skip common noise directories that explode walk time
       if (entry.isDirectory() && _isIgnoredDir(entry.name)) continue;
       const full = path.join(dir, entry.name);
+      if (entry.isDirectory() && own.leavesOut(full, true)) continue;
       const rel = path.relative(ctx.vaultRoot, full);
       if (entry.isFile() && regex.test(rel)) {
         matches.push(full);

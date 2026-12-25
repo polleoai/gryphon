@@ -159,8 +159,8 @@ test("R43-3c: the most severe match wins and the others are named", () => {
   const vault = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "r43-3e-"));
   try {
     const ctx = { vaultRoot: vault, security: SECURITY };
-    const v = classify("apply_patch", patch(".git/hooks/pre-commit", ".obsidian/plugins/gryphon/data.json"), ctx);
-    assert.equal(v?.category, "modifies-gryphon");
+    const v = classify("apply_patch", patch(".obsidian/workspace.json", ".git/hooks/pre-commit"), ctx);
+    assert.equal(v?.category, "persistent-execution");
     assert.match(v.technicalDetail, /Also matched:/);
   } finally {
     fs.rmSync(vault, { recursive: true, force: true });

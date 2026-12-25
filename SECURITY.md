@@ -48,8 +48,8 @@ We'll keep you updated at each step. Credit (with your consent) is given in the 
 
 ## What Gryphon does with your data
 
-- **Anthropic API key**: stored in Obsidian's plugin-data (`{vault}/.obsidian/plugins/gryphon/data.json`), never transmitted except as the `x-api-key` header to `api.anthropic.com`
-- **Vault files**: read/written locally by your instruction. Content is sent to the Anthropic API (Anthropic API mode) or the local `claude` subprocess (Claude Code mode) only as part of tool-use turns in an active conversation
+- **Anthropic API key**: stored in Obsidian's plugin-data (`{vault}/.obsidian/plugins/gryphon/data.json`), which Gryphon sends only as the `x-api-key` header to `api.anthropic.com`. In chats with an API key, the assistant's file tools can't open that folder (since 2.14.4). For programs as the assistant and for MCP servers it isn't fully closed: with these, keep no key in Gryphon
+- **Vault files**: read/written locally by your instruction. Content is sent to the Anthropic API (Anthropic API mode) or the local `claude` subprocess (Claude Code mode) only as part of tool-use turns in an active conversation. A web address that the assistant opens can carry text from your vault, too
 - **Chat history**: persisted to `{vault}/.obsidian/plugins/gryphon/chat-history.json`; LLM turns in Claude Code mode additionally persist under `~/.claude/projects/` (owned by Claude Code, not by Gryphon)
 - **Diagnostics**: when **Settings → Gryphon → Diagnostics → CLI debug logging** is on (default off), the plugin writes console-side debug lines and appends hook-invocation traces to `{tmp}/gryphon-hook-trace.log`. All of this is console/local only — nothing is sent off-device by Gryphon itself
 - **No telemetry**: Gryphon does not include analytics, crash reporting, or any opt-out-required telemetry

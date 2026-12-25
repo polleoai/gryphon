@@ -3,10 +3,9 @@
  * PostToolUse hook (v0.6.0 Stage 5).
  *
  * Responsibilities:
- *   L1 — emit `additionalContext` framing for tool outputs whose
- *        content should be treated as data (WebFetch/WebSearch, Bash
- *        stdout, Glob/Grep results, out-of-vault Read). Edit/Write
- *        output is confirmation text and goes through untouched.
+ *   L1 — emit `additionalContext` framing for every tool output,
+ *        except the few that aren't text from outside (NOT_OUTSIDE_TEXT)
+ *        and files inside the vault that aren't tagged.
  *   L2 — scan framed content for prompt-injection markers and emit a
  *        telemetry event per hit via the IPC `event` request. Hits
  *        also sharpen the framing wording so Claude sees the warning.
@@ -78,7 +77,9 @@ const PROVENANCE_TIMEOUT_MS = 2000;
 // framing notice); false negatives (missed network commands) leave
 // gaps that per-file provenance is designed to cover.
 const NETWORK_BASH_RE =
-  /\b(curl|wget|nc|ncat|ssh|scp|rsync|git\s+clone|git\s+pull|git\s+fetch)\b/i;
+  /\b(curl|wget|nc|ncat|ssh|scp|rsync|git\s+clone|git\s+pull|git\s+fetch|iwr|irm|Invoke-WebRequest|Invoke-RestMethod|Start-BitsTransfer)\b/i;
+/** Tools that run a shell command given as `command`. */
+const SHELL_TOOLS = new Set(["Bash", "PowerShell", "Monitor"]);
 
 // Hook scripts are standalone — no imports from main.js. The two
 // modules below are source-of-truth'd in `packages/protect/src/`
@@ -90,7 +91,7 @@ const NETWORK_BASH_RE =
 // (build.ts builds them from src/), the source tree has re-exports at the same
 // path. Both compile to a plain synchronous require.
 import { scanForInjectionMarkers } from "./common/injection-patterns";
-import { buildFraming, shouldFrame } from "./common/untrusted-framing";
+import { buildFraming, describeSource, shouldFrame } from "./common/untrusted-framing";
 
 async function main() {
   let input: Record<string, unknown> | null = null;
@@ -104,7 +105,9 @@ async function main() {
   traceHook("PostToolUse", input);
 
   const toolName = input && input.tool_name;
-  const toolResponse = input && input.tool_response;
+  // A call that failed has an event of its own in Claude Code, with its text in `error`.
+  const failed = !!input && input.hook_event_name === "PostToolUseFailure";
+  const toolResponse = input && (failed ? input.error : input.tool_response);
   const toolInput = (input && input.tool_input) as PostToolInput;
   const sessionId = input && input.session_id;
   const cwd = input && input.cwd;
@@ -148,7 +151,13 @@ async function main() {
         },
         { timeoutMs: PROVENANCE_TIMEOUT_MS },
       );
-    } else if (toolName === "Write") {
+    } else if (/^mcp__|^ReadMcpResourceTool$|^read_mcp_resource$/.test(toolName)) {
+      // An MCP server brings in mail, pages, tickets: what is written after it is tagged like after a web page.
+      await sendToGryphon(
+        { req: "provenance_mark", sessionId, flag: "untrustedContentActive", sourceTool: toolName.slice(0, 100) },
+        { timeoutMs: PROVENANCE_TIMEOUT_MS },
+      );
+    } else if (toolName === "Write" && !failed) {
       // Tag the destination if the session is currently untrusted-active.
       // The URL / command that caused the session to go untrusted was
       // stashed by provenance_mark on sessionFlags.lastUntrustedSource.
@@ -180,14 +189,14 @@ async function main() {
           { timeoutMs: PROVENANCE_TIMEOUT_MS },
         );
       }
-    } else if (toolName === "Bash" && toolInput && typeof toolInput.command === "string") {
+    } else if (SHELL_TOOLS.has(toolName) && toolInput && typeof toolInput.command === "string") {
       if (NETWORK_BASH_RE.test(toolInput.command)) {
         await sendToGryphon(
           {
             req: "provenance_mark",
             sessionId,
             flag: "untrustedContentActive",
-            sourceTool: "Bash-network",
+            sourceTool: `${toolName}-network`,
             sourceCommand: toolInput.command.length > 200
               ? toolInput.command.slice(0, 197) + "..."
               : toolInput.command,
@@ -234,7 +243,7 @@ async function main() {
         `tagged source: ${tagMetadata.source}`;
     }
   } else if (!shouldFrame(toolName)) {
-    // Edit, Write, or unknown tool — no framing.
+    // Not text from outside (see NOT_OUTSIDE_TEXT) — no framing.
     await writeStdoutJson({});
     process.exit(0);
     return;
@@ -245,7 +254,7 @@ async function main() {
   // WebFetch typically hands us a string body. We try the most common
   // shapes in order.
   const scannable = _extractScannableText(toolResponse);
-  const sourceDetail: string | undefined = (sourceAttribution || _summarizeSource(toolName, toolInput)) || undefined;
+  const sourceDetail: string | undefined = sourceAttribution || describeSource(toolName, toolInput);
 
   let hits: Array<{ id: string; severity: string; match: string; offset: number }> = [];
   if (scannable && typeof scanForInjectionMarkers === "function") {
@@ -280,7 +289,8 @@ async function main() {
 
   await writeStdoutJson({
     hookSpecificOutput: {
-      hookEventName: "PostToolUse",
+      // Claude Code reads the answer only if it names the event it asked about.
+      hookEventName: failed ? "PostToolUseFailure" : "PostToolUse",
       additionalContext: framing,
     },
   });
@@ -305,6 +315,13 @@ function _extractScannableText(response: unknown): string {
   if (typeof r.content === "string") return r.content;
   if (typeof r.result === "string") return r.result;
   if (typeof r.output === "string") return r.output;
+  // An MCP result: a list of parts. Its texts as they are, since in JSON a line break is two characters and a
+  // marker that runs over a line would be missed.
+  const parts = Array.isArray(response) ? response : Array.isArray(r.content) ? r.content : null;
+  if (parts) {
+    const texts = parts.map((x) => (typeof x === "string" ? x : x && typeof (x as { text?: unknown }).text === "string" ? (x as { text: string }).text : "")).filter(Boolean);
+    if (texts.length) return texts.join("\n");
+  }
   // Fallback: attempt a JSON stringify for the scan. Cap to keep hook
   // latency bounded; the scanner itself will further cap at its budget.
   try {
@@ -313,21 +330,6 @@ function _extractScannableText(response: unknown): string {
   } catch {
     return "";
   }
-}
-
-/**
- * Short source attribution for the framing string. Keeps the `tool`
- * context lean so the framing stays ~150 bytes.
- */
-function _summarizeSource(tool: string, input: Record<string, unknown> | null | undefined): string | null {
-  if (!input) return null;
-  if (tool === "WebFetch") return typeof input.url === "string" ? input.url : null;
-  if (tool === "WebSearch") return typeof input.query === "string" ? `query: ${input.query}` : null;
-  if (tool === "Bash") return typeof input.command === "string" ? `cmd: ${input.command}` : null;
-  if (tool === "Read") return typeof input.file_path === "string" ? input.file_path : null;
-  if (tool === "Glob") return typeof input.pattern === "string" ? input.pattern : null;
-  if (tool === "Grep") return typeof input.pattern === "string" ? `pattern: ${input.pattern}` : null;
-  return null;
 }
 
 /**

@@ -4,7 +4,7 @@
  * Obsidian has deprecated.
  */
 import { Notice } from "obsidian";
-import type { ButtonComponent } from "obsidian";
+import type { App, ButtonComponent } from "obsidian";
 /**
  * Style a button the way ButtonComponent.setWarning() does, without the
  * deprecated call. Since 1.13 Obsidian defines setWarning() as
@@ -21,4 +21,12 @@ export declare function warningButton(btn: ButtonComponent): ButtonComponent;
 export declare function noticeWithElement(message: string, duration?: number): {
     notice: Notice;
     el: HTMLElement | null;
+};
+/**
+ * Obsidian's storage for one vault on this computer, outside the vault's folder. It came with 1.8.7: before that,
+ * load() finds nothing and save() does nothing.
+ */
+export declare function vaultStorage(app: App): {
+    load(key: string): unknown;
+    save(key: string, value: string | null): void;
 };

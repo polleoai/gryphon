@@ -45,6 +45,7 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ClaudeCodeProvider = void 0;
+exports._resetNoCheckFilesNote = _resetNoCheckFilesNote;
 // These run in both the Obsidian renderer and headless Node paths (CLI probes,
 // passive backend, hook/IPC subprocess) where `window` is unavailable, so bind
 // the ambient timer global to a module-local. obsidianmd/prefer-window-timers
@@ -65,6 +66,13 @@ const gryphon_provider_config_1 = require("@polleoai/gryphon-provider-config");
 const cli_structured_output_1 = require("../../cli-structured-output");
 const budget_guard_1 = require("../../budget-guard");
 const host_adapter_1 = require("../../host-adapter");
+/** For an install from Obsidian's directory: main.js, manifest.json and styles.css, no check scripts. */
+const NO_CHECK_FILES_NOTE = "This install of Gryphon doesn't include the files it needs to ask you. " +
+    "Claude Code refuses protected operations instead, by a simpler list that a disguised command can get past. " +
+    "That is normal for an install from Obsidian's directory.";
+let _saidNoCheckFiles = false;
+/** @internal Tests only. */
+function _resetNoCheckFilesNote() { _saidNoCheckFiles = false; }
 // UUID shape match — 8-4-4-4-12 hex groups separated by dashes,
 // case-insensitive. Intentionally LOOSER than strict RFC 4122 v4
 // (which pins the 13th nibble to `4` and the 17th to [89ab]):
@@ -267,10 +275,9 @@ class ClaudeCodeProvider {
         //                      Unicode-obfuscated shapes (fullwidth `ｒｍ`,
         //                      zero-width-joined `r<U+200B>m`). The hook's
         //                      classify() runs NFKC normalization which
-        //                      catches those bypasses. See the auto-deny
-        //                      short-circuit in _handleClassifyRequest that
-        //                      preserves the "no modal for routine ops"
-        //                      UX contract.
+        //                      catches those bypasses. Everything that isn't
+        //                      protected follows the permission mode, as with
+        //                      Auto-deny off (2.14.4).
         //
         // Hooks additionally need a reachable IPC server, absolute plugin
         // dir, and a real node binary; if any of those fail pre-flight the
@@ -313,6 +320,19 @@ class ClaudeCodeProvider {
         // throws (EROFS, ENOSPC), we'd ship with neither hooks nor deny-list.
         let hookSettingsFile = null;
         let hookSocketPath = null;
+        // Gryphon's own folder holds the API keys: closed for Claude Code's reading and searching, in every mode and
+        // every kind of install (2.14.4).
+        const ownDeny = this.options.plugin
+            ? [...new Set((0, gryphon_protect_1.ownFolders)(this.cwd, this.options.plugin).flatMap((dir) => {
+                    let real = dir;
+                    try {
+                        real = fs.realpathSync(dir);
+                    }
+                    catch { /* not there: by its name */ }
+                    return [dir, real];
+                }).flatMap((dir) => (0, gryphon_protect_1.buildOwnFolderDenyGlobs)(this.cwd, dir)))] : [];
+        // An install from Obsidian's directory has only three files, and never had the check scripts.
+        let installWithoutCheckFiles = false;
         if (enableHooks) {
             // enableHooks implies the preflight above found the IPC server and
             // plugin dir, so the narrower type is safe.
@@ -344,6 +364,8 @@ class ClaudeCodeProvider {
                     //   Syncthing:  "hooks.sync-conflict-20260422-..."
                     //   Google Drive (file, not folder — safe to skip)
                     let cloudHint = "";
+                    // Gone after they were here once is a fault, not a kind of install.
+                    installWithoutCheckFiles = !fs.existsSync(hookDir) && !(0, gryphon_protect_1.checkScriptsWereHere)(hookPlugin.absolutePluginDir());
                     try {
                         const pluginDir = hookPlugin.absolutePluginDir();
                         if (!fs.existsSync(hookDir) && fs.existsSync(pluginDir)) {
@@ -356,6 +378,7 @@ class ClaudeCodeProvider {
                             ];
                             const renamed = siblings.filter((name) => name !== "hooks" && conflictRe.some((r) => r.test(name)));
                             if (renamed.length > 0) {
+                                installWithoutCheckFiles = false; // it had them: a real fault
                                 cloudHint =
                                     `\n\nFound sibling folder(s) in the plugin directory ` +
                                         `that look like a cloud-sync conflict rename:\n  ` +
@@ -382,6 +405,7 @@ class ClaudeCodeProvider {
                         socketPath: hookSocketPath,
                         nodePath: hookNodePath, // enableHooks ⇒ hasNodeBinary
                     }),
+                    ...(ownDeny.length > 0 ? (0, hook_settings_builder_1.buildPermissionsOnlySettings)(ownDeny) : {}),
                     ...scope.settingsKeys,
                 };
                 hookSettingsFile = (0, hook_settings_builder_1.writeHookSettingsFile)(settings);
@@ -389,13 +413,16 @@ class ClaudeCodeProvider {
             }
             catch (e) {
                 const msg = (e && e.message) || String(e);
-                console.error("[gryphon/cli] hook settings build failed; falling back to --disallowedTools:", msg);
-                // Surface to the user via an Obsidian Notice so this class of
-                // failure isn't just-a-console-line. Required for bug-report
-                // actionability — prior to this, "Claude Code mode provides no
-                // protection" presented as "no modal ever" with no indication
-                // where to look.
-                this.hostAdapter.notify(`Gryphon: advanced protections unavailable.\n\n${msg}`, { level: "error", timeoutMs: 20000 });
+                // An install that never had the files isn't broken; what holds there is said below, once it does.
+                if (!installWithoutCheckFiles) {
+                    console.error("[gryphon/cli] hook settings build failed; falling back to --disallowedTools:", msg);
+                    // Surface to the user via an Obsidian Notice so this class of
+                    // failure isn't just-a-console-line. Required for bug-report
+                    // actionability — prior to this, "Claude Code mode provides no
+                    // protection" presented as "no modal ever" with no indication
+                    // where to look.
+                    this.hostAdapter.notify(`Gryphon: advanced protections unavailable.\n\n${msg}`, { level: "error", timeoutMs: 20000 });
+                }
                 if (hookSettingsFile && fs.existsSync(hookSettingsFile)) {
                     try {
                         fs.unlinkSync(hookSettingsFile);
@@ -436,7 +463,9 @@ class ClaudeCodeProvider {
         if (!hooksActive && protectedModeOn) {
             denyGlobs = security ? (0, gryphon_protect_1.buildDisallowedTools)(security) : [];
         }
-        if (autoDenyProtected && protectedModeOn && !hooksActive) {
+        // Refusing protected operations is what Auto-deny asks for, and what an install without the check files does
+        // anyway; reloading brings nothing back there. With no pattern in force the warning always comes.
+        if (autoDenyProtected && protectedModeOn && !hooksActive && !(installWithoutCheckFiles && denyGlobs.length > 0)) {
             {
                 const failed = Object.entries(hookPreflight)
                     .filter(([, v]) => !v)
@@ -460,9 +489,13 @@ class ClaudeCodeProvider {
         if (!hooksActive && protectedModeOn) {
             if (denyGlobs.length > 0) {
                 try {
-                    const permSettings = { ...(0, hook_settings_builder_1.buildPermissionsOnlySettings)(denyGlobs), ...scope.settingsKeys };
+                    const permSettings = { ...(0, hook_settings_builder_1.buildPermissionsOnlySettings)([...denyGlobs, ...ownDeny]), ...scope.settingsKeys };
                     hookSettingsFile = (0, hook_settings_builder_1.writeHookSettingsFile)(permSettings);
                     args.push("--settings", hookSettingsFile);
+                    if (installWithoutCheckFiles && !_saidNoCheckFiles) {
+                        _saidNoCheckFiles = true; // once, not at every start
+                        this.hostAdapter.notify(NO_CHECK_FILES_NOTE, { level: "info", timeoutMs: 15000 });
+                    }
                 }
                 catch (e) {
                     // If we can't write the deny-list file (EROFS, ENOSPC,
@@ -480,7 +513,7 @@ class ClaudeCodeProvider {
                     // severe Notice making that explicit. (Hook-mode users who
                     // fall back here already saw the upstream "plugin files
                     // incomplete" Notice, so we skip to avoid redundant toasts.)
-                    if (autoDenyProtected) {
+                    if (autoDenyProtected || installWithoutCheckFiles) {
                         this.hostAdapter.notify(`Gryphon: couldn't apply protected-pattern enforcement — ` +
                             `Auto-deny settings file write failed (${msg}). The CLI ` +
                             `will run without pattern enforcement this session. ` +
@@ -496,7 +529,7 @@ class ClaudeCodeProvider {
         // it also carries the approval store's deny rules — Claude Code
         // enforces permissions.deny without hooks, and a vault-resident
         // data.json can switch Protected Mode off.
-        const storeDeny = protectedModeOn ? [] : (0, gryphon_protect_1.buildApprovalsStoreDenyGlobs)();
+        const storeDeny = [...(protectedModeOn ? [] : (0, gryphon_protect_1.buildApprovalsStoreDenyGlobs)()), ...ownDeny];
         if (!hookSettingsFile && (storeDeny.length > 0 || Object.keys(scope.settingsKeys).length > 0)) {
             try {
                 const own = storeDeny.length > 0 ? (0, hook_settings_builder_1.buildPermissionsOnlySettings)(storeDeny) : {};
@@ -552,7 +585,8 @@ class ClaudeCodeProvider {
         // next process, as native memory does. A file that can't be read never
         // blocks chat, but it's never silent either: its rules are not in effect.
         if (scope.memoryFiles.length > 0) {
-            const mem = (0, memory_appendix_1.buildMemoryAppendix)(scope.memoryFiles);
+            const own = (0, gryphon_protect_1.ownFolder)({ vaultRoot: this.cwd, plugin: this.options.plugin });
+            const mem = (0, memory_appendix_1.buildMemoryAppendix)(scope.memoryFiles, (f) => own.holds(f) || own.otherSettings(f));
             for (const w of mem.warnings)
                 console.error("[gryphon/claude-code] memory:", w);
             if (mem.missing.length > 0) {

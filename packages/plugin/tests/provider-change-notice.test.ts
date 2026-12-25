@@ -73,9 +73,9 @@ test("issue #29: notice is skipped when only system messages exist", () => {
 
 test("issue #29: brand label is short and clean (no parenthetical suffixes)", () => {
   const stub = makeStub([llm("user", "u"), llm("assistant", "a")]);
-  stub._flashProviderChangeNotice("openai-api", "claude-code");
+  stub._flashProviderChangeNotice("openai-api", "anthropic-api");
   const { text } = stub._flashed[0];
-  assert.match(text, /Claude Code CLI/);
+  assert.match(text, /Anthropic API/);
   assert.doesNotMatch(text, /\(recommended\)|\(advanced\)/,
     "PROVIDER_PREFS label suffixes must NOT leak into the status notice");
 });

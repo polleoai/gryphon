@@ -114,6 +114,12 @@ async function execute(input, ctx) {
         }
         return _error(String(e.message || e));
     }
+    // Gryphon's own folder is closed, and other plugins' settings are left out: both can hold keys. Read asks for those.
+    const own = (0, gryphon_protect_1.ownFolder)(ctx);
+    if (own.holds(searchRoot))
+        return _error(gryphon_protect_1.OWN_FOLDER_REFUSAL);
+    if (own.otherSettings(searchRoot))
+        return _error("Another plugin's settings file can hold passwords, so it isn't searched. Read asks the user for it.");
     const outputMode = input.output_mode || "files_with_matches";
     const showLineNumbers = input["-n"] !== false;
     const limit = Math.min(10000, parseInt(String(input.head_limit || DEFAULT_LIMIT), 10));
@@ -184,10 +190,12 @@ async function execute(input, ctx) {
                     if (!globRegex.test(rel) && !globRegex.test(entry.name))
                         continue;
                 }
-                scanFile(full);
+                if (!own.leavesOut(full, false))
+                    scanFile(full);
             }
             else if (entry.isDirectory()) {
-                walk(full);
+                if (!own.leavesOut(full, true))
+                    walk(full);
             }
         }
     }

@@ -37,8 +37,8 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
     for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p);
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ensureStoreGuardScript = exports.codexTrustOnlyOverlay = exports.patchTargets = exports.approvalsStoreVerdict = exports.CliPathRejectedError = exports.setMachineCliPath = exports.resolveCliPath = exports.EXECUTABLE_KEYS = exports.securityInputsOf = exports.effectiveSecuritySettings = exports.isWeakening = exports.dismissVaultSecuritySuggestion = exports.setMachineSecuritySetting = exports.readMachineSecuritySettings = exports.resolveSecurityScope = exports.SecurityScopeUnavailableError = exports.WEAKENING_KEYS = exports.setPermissionModalUi = exports.setActiveProviderKindResolver = exports.checkPermission = exports.resolveActivePatterns = exports.PathOutsideVaultError = exports.resolveVaultPath = exports.buildApprovalsStoreDenyGlobs = exports.buildDisallowedTools = exports.sweepGryphonOrphans = exports.ProvenanceStore = exports.defaultSocketPath = exports.PermissionIPCServer = exports.buildDenyReason = exports.normalizeToolName = exports.classify = exports.storeGuard = exports.securitySettings = exports.mcpApprovals = exports.constants = exports.permissionGate = exports.pathUtils = exports.hookAdapters = exports.untrustedFraming = exports.injectionPatterns = exports.systemPromptHints = exports.ccDisallowTranslator = exports.hookDispatcher = exports.winSpawn = exports.tmpfileSweeper = exports.provenanceStore = exports.permissionIpcServer = exports.denyCopy = exports.attackDetector = void 0;
-exports.PROTECTED_CATEGORIES = exports.DEFAULT_PROTECTED_COMMANDS = exports.DEFAULT_PROTECTED_PATHS = exports.onSecurityStoreTamper = exports.checkSecurityStoreTamper = exports.snapshotSecurityStore = exports.trustedCheckScripts = exports.checkScriptsState = exports.checkScriptsProblem = void 0;
+exports.resolveCliPath = exports.EXECUTABLE_KEYS = exports.securityInputsOf = exports.effectiveSecuritySettings = exports.isWeakening = exports.dismissVaultSecuritySuggestion = exports.setMachineSecuritySetting = exports.readMachineSecuritySettings = exports.resolveSecurityScope = exports.SecurityScopeUnavailableError = exports.WEAKENING_KEYS = exports.setPermissionModalUi = exports.setActiveProviderKindResolver = exports.checkPermission = exports.resolveActivePatterns = exports.PathOutsideVaultError = exports.resolveVaultPath = exports.buildApprovalsStoreDenyGlobs = exports.buildDisallowedTools = exports.sweepGryphonOrphans = exports.buildOwnFolderDenyGlobs = exports.OWN_FOLDER_REFUSAL = exports.plainWindowsName = exports.ownFolders = exports.ownFolder = exports.readOwnFile = exports.ProvenanceStore = exports.defaultSocketPath = exports.PermissionIPCServer = exports.buildDenyReason = exports.normalizeToolName = exports.classify = exports.storeGuard = exports.securitySettings = exports.mcpApprovals = exports.constants = exports.permissionGate = exports.pathUtils = exports.hookAdapters = exports.untrustedFraming = exports.injectionPatterns = exports.systemPromptHints = exports.ccDisallowTranslator = exports.hookDispatcher = exports.winSpawn = exports.tmpfileSweeper = exports.provenanceStore = exports.permissionIpcServer = exports.denyCopy = exports.attackDetector = void 0;
+exports.PROTECTED_CATEGORIES = exports.DEFAULT_PROTECTED_COMMANDS = exports.DEFAULT_PROTECTED_PATHS = exports.onSecurityStoreTamper = exports.checkSecurityStoreTamper = exports.snapshotSecurityStore = exports.trustedCheckScripts = exports.checkScriptsWereHere = exports.checkScriptsState = exports.checkScriptsProblem = exports.ensureStoreGuardScript = exports.codexTrustOnlyOverlay = exports.patchTargets = exports.approvalsStoreVerdict = exports.CliPathRejectedError = exports.setMachineCliPath = void 0;
 exports.createProtectionContext = createProtectionContext;
 // Public API for @polleoai/gryphon-protect.
 //
@@ -151,6 +151,14 @@ exports.buildDenyReason = denyCopy.buildDenyReason;
 exports.PermissionIPCServer = permissionIpcServer.PermissionIPCServer;
 exports.defaultSocketPath = permissionIpcServer.defaultSocketPath;
 exports.ProvenanceStore = provenanceStore.ProvenanceStore;
+var safe_read_1 = require("./safe-read");
+Object.defineProperty(exports, "readOwnFile", { enumerable: true, get: function () { return safe_read_1.readOwnFile; } });
+var own_folder_1 = require("./own-folder");
+Object.defineProperty(exports, "ownFolder", { enumerable: true, get: function () { return own_folder_1.ownFolder; } });
+Object.defineProperty(exports, "ownFolders", { enumerable: true, get: function () { return own_folder_1.ownFolders; } });
+Object.defineProperty(exports, "plainWindowsName", { enumerable: true, get: function () { return own_folder_1.plainWindowsName; } });
+Object.defineProperty(exports, "OWN_FOLDER_REFUSAL", { enumerable: true, get: function () { return own_folder_1.OWN_FOLDER_REFUSAL; } });
+exports.buildOwnFolderDenyGlobs = ccDisallowTranslator.buildOwnFolderDenyGlobs;
 exports.sweepGryphonOrphans = tmpfileSweeper.sweepGryphonOrphans;
 exports.buildDisallowedTools = ccDisallowTranslator.buildDisallowedTools;
 exports.buildApprovalsStoreDenyGlobs = ccDisallowTranslator.buildApprovalsStoreDenyGlobs;
@@ -187,6 +195,7 @@ exports.ensureStoreGuardScript = storeGuard.ensureStoreGuardScript;
 var check_scripts_1 = require("./check-scripts");
 Object.defineProperty(exports, "checkScriptsProblem", { enumerable: true, get: function () { return check_scripts_1.checkScriptsProblem; } });
 Object.defineProperty(exports, "checkScriptsState", { enumerable: true, get: function () { return check_scripts_1.checkScriptsState; } });
+Object.defineProperty(exports, "checkScriptsWereHere", { enumerable: true, get: function () { return check_scripts_1.checkScriptsWereHere; } });
 Object.defineProperty(exports, "trustedCheckScripts", { enumerable: true, get: function () { return check_scripts_1.trustedCheckScripts; } });
 exports.snapshotSecurityStore = securitySettings.snapshotSecurityStore;
 exports.checkSecurityStoreTamper = securitySettings.checkSecurityStoreTamper;

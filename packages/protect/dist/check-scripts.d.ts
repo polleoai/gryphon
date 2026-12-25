@@ -19,4 +19,6 @@ declare function checkScriptsProblem(pluginDir: string, s?: State): string | nul
  * run them from. Checked and put right before every start. Never throws.
  */
 declare function trustedCheckScripts(pluginDir: string): Trusted;
-export { trustedCheckScripts, checkScriptsState, checkScriptsProblem };
+/** Whether this install has had its check scripts: if they are gone now, that is a fault and not a kind of install. */
+declare function checkScriptsWereHere(pluginDir: string): boolean;
+export { checkScriptsWereHere, trustedCheckScripts, checkScriptsState, checkScriptsProblem };

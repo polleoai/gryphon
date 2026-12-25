@@ -1,5 +1,5 @@
 import type { ClassifyVerdict } from "./types";
-import { TOOL_ALIASES } from "./tool-aliases";
+import { ANTIGRAVITY_READS, TOOL_ALIASES } from "./tool-aliases";
 /** A protected-pattern definition (built-in entry or user-added regex). */
 interface PatternDef {
     pattern: string;
@@ -33,4 +33,4 @@ declare function gate(classification: ReturnType<typeof classify>, opts: Record<
  * ("(destructive operation)"). User report 2026-05-03.
  */
 declare function normalizeToolName(tool: string): string;
-export { classify, gate, normalizeToolName, _activePatternDefs, _categoryTitle, TOOL_ALIASES, };
+export { classify, gate, normalizeToolName, _activePatternDefs, _categoryTitle, ANTIGRAVITY_READS, TOOL_ALIASES, };

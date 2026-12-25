@@ -26,6 +26,12 @@ declare function _extractKeyword(regex: unknown): string;
 declare function _globsForCommand(entry: unknown): string[];
 declare function buildApprovalsStoreDenyGlobs(): string[];
 /**
+ * Gryphon's own folder, closed for every tool of Claude Code that reads files (2.14.4). Claude Code applies a rule for
+ * Read to its searches as well, which a check of single calls can't do; notebooks fall under Edit. The short form starts at the vault, where
+ * Claude Code runs; the long one only if the path holds no character that means something in a rule.
+ */
+declare function buildOwnFolderDenyGlobs(vaultRoot: string, ownDir: string): string[];
+/**
  * Build the full CC `--disallowedTools` glob array for the user's
  * active protected-pattern selections.
  *
@@ -33,4 +39,4 @@ declare function buildApprovalsStoreDenyGlobs(): string[];
  * @returns {string[]}        — CC glob rules, empty if nothing active
  */
 declare function buildDisallowedTools(security: Record<string, unknown> | null | undefined): string[];
-export { buildDisallowedTools, buildApprovalsStoreDenyGlobs, _globsForPath, _globsForCommand, _extractKeyword, CC_GLOBS_FOR_COMMAND_PATTERN, };
+export { buildDisallowedTools, buildApprovalsStoreDenyGlobs, buildOwnFolderDenyGlobs, _globsForPath, _globsForCommand, _extractKeyword, CC_GLOBS_FOR_COMMAND_PATTERN, };

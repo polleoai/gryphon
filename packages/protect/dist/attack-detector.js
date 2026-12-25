@@ -34,7 +34,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.TOOL_ALIASES = void 0;
+exports.TOOL_ALIASES = exports.ANTIGRAVITY_READS = void 0;
 exports.classify = classify;
 exports.gate = gate;
 exports.normalizeToolName = normalizeToolName;
@@ -61,8 +61,10 @@ const path_utils_1 = require("./path-utils");
 const permission_gate_1 = require("./permission-gate");
 const mcp_approvals_1 = require("./mcp-approvals");
 const tool_aliases_1 = require("./tool-aliases");
+Object.defineProperty(exports, "ANTIGRAVITY_READS", { enumerable: true, get: function () { return tool_aliases_1.ANTIGRAVITY_READS; } });
 Object.defineProperty(exports, "TOOL_ALIASES", { enumerable: true, get: function () { return tool_aliases_1.TOOL_ALIASES; } });
 const path_identity_1 = require("./path-identity");
+const own_folder_1 = require("./own-folder");
 const security_settings_store_1 = require("./security-settings-store");
 /**
  * Per-pattern de-duplication so a user with one broken regex doesn't
@@ -191,6 +193,13 @@ function _classify(tool, input, ctx) {
     const store = (0, mcp_approvals_1.approvalsStoreVerdict)(tool, input, { cwd: vaultRoot });
     if (store)
         return _approvalsStoreVerdict(canonical, store.what);
+    // Gryphon's own folder (2.14.4): a fixed rule too, for reading as well. A shell command goes the usual way, it is
+    // asked about with its whole text; a web tool's address isn't a file here.
+    if (canonical !== "Bash" && canonical !== "PowerShell" && canonical !== "WebFetch" && canonical !== "WebSearch") {
+        const own = _ownFolderVerdict(tool, canonical, input, ctx);
+        if (own)
+            return own;
+    }
     if (canonical === "Write" || canonical === "Edit") {
         // Master toggle — when the user turns off Protected file paths
         // entirely, return null so gate() treats it as non-protected and
@@ -273,6 +282,125 @@ function _classify(tool, input, ctx) {
             verdicts.push(..._shellPathVerdicts(tool, command, ctx, security, input));
     }
     return _mostSevere(verdicts);
+}
+/** A tool that looks through a folder: given one above Gryphon's own, it would reach it. */
+const SEARCH_WORDS = new Set(["grep", "search", "find", "query", "scan", "lookup"]);
+const _searches = (tool, canonical) => canonical === "Grep" || (!tool_aliases_1.TOOL_ALIASES[tool] && _words(String(tool).split("__").pop() || "").some((w) => SEARCH_WORDS.has(w)));
+/**
+ * Whether a call names Gryphon's own folder. Every path is looked at before anything is only asked about, and a call
+ * that can't be looked at in full is refused: this rule has no yes.
+ */
+function _ownFolderVerdict(tool, canonical, input, ctx) {
+    const vaultRoot = ctx && typeof ctx.vaultRoot === "string" ? ctx.vaultRoot : null;
+    if (!vaultRoot)
+        return null;
+    const refused = (what, refusal = own_folder_1.OWN_FOLDER_REFUSAL) => ({
+        tool: canonical, matchedPattern: "Gryphon's own folder", category: "modifies-gryphon", title: _categoryTitle("modifies-gryphon"),
+        userRisk: "Gryphon's own folder holds your API keys and your chats.", fixedInvariant: true, refusal,
+        technicalDetail: `Tool:            ${tool}\nTarget path:     ${what}\nMatched pattern: Gryphon's own folder`,
+    });
+    const tooMany = () => refused("too many paths to check", "This call names too many paths for Gryphon to check them all. Split it into smaller calls.");
+    const hookCwd = _hookCwd(ctx), list = (v) => (Array.isArray(v) ? v : [v]).filter((x) => typeof x === "string" && x);
+    const spelled = (v) => (v.trim() && v.trim() !== v ? [v, v.trim()] : [v]); // some programs drop spaces around a path
+    const walked = (0, mcp_approvals_1._argStrings)(input, 64, MAX_UNKNOWN_TOOL_PATHS);
+    // What a call wants left out (`excludePatterns`, `ignore`) isn't what it opens.
+    const named = walked.pairs.filter(([key]) => (_isPathKey(key) || mcp_approvals_1.BASE_ARG_RE.test(key)) && !_leavesOut(key))
+        .flatMap(([key, value]) => list(value).flatMap(spelled).map((v) => ({ key, v, place: true })));
+    if (tool === "apply_patch")
+        named.push(...(0, tool_aliases_1.patchTargetsInfo)(input).targets.map((v) => ({ key: "patch", v, place: true })));
+    if (named.length && (walked.truncated || named.length > MAX_UNKNOWN_TOOL_PATHS)) {
+        // A long list of web addresses is only asked about: importing links is honest work.
+        return !tool_aliases_1.TOOL_ALIASES[tool] && named.every(({ v }) => /^https?:\/\//i.test(v)) ? _tooLargeVerdict(tool, "a call naming more addresses than Gryphon can check")[0] : tooMany();
+    }
+    // A tool of a server can call its path anything (`note`, `id`): short texts that lead there count, whatever their key.
+    if (!tool_aliases_1.TOOL_ALIASES[tool]) {
+        const more = _shortTexts(input);
+        if (more.length > MAX_UNKNOWN_TOOL_PATHS)
+            return tooMany();
+        named.push(...more.map(({ key, v }) => ({ key, v, place: _words(key).some((w) => LOCATOR_WORDS.has(w)) }))); // `scope`, `in`: where a search starts
+    }
+    if (!named.length)
+        return null;
+    const searches = _searches(tool, canonical), own = (0, own_folder_1.ownFolder)(ctx), reads = canonical === "Read" || searches || _readOnlyToolName(tool);
+    // Where relative paths can start: the vault, the assistant's folder, and every folder the call names under another key.
+    const starts = [vaultRoot, ...(hookCwd ? [hookCwd] : [])], folders = new Map(); // folder → the keys it stands under
+    for (const { key, v } of named) {
+        if (_outOfTime())
+            return tooMany();
+        const at = (0, mcp_approvals_1._resolveArgPaths)(v, [vaultRoot]);
+        if ((/^file:/i.test(v) && !at.length) || _otherProcess(v))
+            return refused(v); // an address that can't be read as a path: what the tool would open can't be known here
+        for (const p of at) {
+            try {
+                if (mcp_approvals_1.BASE_ARG_RE.test(key) || fs.statSync(p).isDirectory())
+                    folders.set(p, (folders.get(p) || new Set()).add(key));
+            }
+            catch { /* not a folder */ }
+        }
+    }
+    const paths = new Map(); // path → named as a place
+    for (const { key, v, place } of named) {
+        const from = [...starts, ...[...folders].filter(([, keys]) => keys.size > 1 || !keys.has(key)).map(([p]) => p)];
+        for (const p of (0, mcp_approvals_1._resolveArgPaths)(v, from))
+            paths.set(p, place || paths.get(p) === true);
+        if (paths.size > 16 * MAX_UNKNOWN_TOOL_PATHS)
+            return tooMany();
+    }
+    let asks = null;
+    for (const [p, place] of paths) {
+        if (_outOfTime())
+            return tooMany();
+        if (own.holds(p) || (searches && place && own.above(p)) || _otherProcess(p))
+            return refused(p);
+        if (!asks && reads && place && (own.otherSettings(p) || (searches && own.otherFolder(p)))) {
+            asks = {
+                tool: canonical, matchedPattern: "another plugin's settings file", category: "reads-keys", title: _categoryTitle("reads-keys"),
+                userRisk: "This is the settings file of another plugin, or its folder. Plugins often keep passwords and API keys there, and the assistant would get them.",
+                technicalDetail: `Tool:            ${tool}\nTarget path:     ${p}\nMatched pattern: another plugin's settings file`,
+            };
+        }
+    }
+    return asks;
+}
+/**
+ * `/proc/self/cwd` is another folder for the tool than for this check. Looked for as the path is written, since a later
+ * `..` starts from the folder behind it; a relative path gets there only through `..`.
+ */
+const _otherProcess = (p) => (/^\s*\//.test(p) || p.includes("..")) && /(?:^|\/)proc\/[^/]+\/(?:cwd|root|fd|task)(?:\/|$)/.test(p.replace(/\/(?:\.?\/)+/g, "/")) || /^\/proc\/[^/]+\/(?:cwd|root|fd|task)(?:\/|$)/.test(path.posix.normalize(p));
+/** Texts among a tool's arguments that could be a path under a key of any name; content, queries and commands aren't. */
+const TEXT_KEYS = new Set(["query", "q", "pattern", "regex", "prompt", "command", "cmd", "title", "script", "code", "message", "instructions"]);
+const LEAVE_OUT = new Set(["exclude", "excludes", "excluded", "excluding", "ignore", "ignores", "ignored", "skip", "skipped", "omit", "except", "without"]);
+const _leavesOut = (key) => _words(key).some((w) => LEAVE_OUT.has(w));
+function _shortTexts(input) {
+    const out = [];
+    const walk = (key, raw, depth) => {
+        if (depth > 64 || out.length > MAX_UNKNOWN_TOOL_PATHS || _leavesOut(key))
+            return;
+        if (typeof raw === "string") {
+            const v = raw.trim();
+            if (!/[\\/.]/.test(v) || v.length > 65536 || v.includes("\n") || _words(key).some((w) => TEXT_KEYS.has(w) || CONTENT_WORDS.has(w)))
+                return;
+            // A long list is data, a table's rows: there only what names a plugin's folder, its settings, or an address counts.
+            let plain = v;
+            try {
+                plain = decodeURIComponent(v);
+            }
+            catch { /* as it is */ }
+            if ((out.length < 256 && v.length <= 1024) || /plugins|data\.json|^file:|^\/+(?:\.\/+)*proc\//i.test(plain))
+                out.push({ key, v });
+            return;
+        }
+        if (Array.isArray(raw)) {
+            for (const x of raw)
+                walk(key, x, depth + 1);
+            return;
+        }
+        if (raw && typeof raw === "object")
+            for (const [k, x] of Object.entries(raw))
+                walk(k, x, depth + 1);
+    };
+    walk("", input, 0);
+    return out;
 }
 /** Split a tool or key name into lowercase words (camelCase, _, -, ., __). */
 function _words(name) {
@@ -1178,6 +1306,7 @@ async function gate(classification, opts) {
             category: classification.category,
             categoryTitle: classification.title,
             fixedInvariant: "fixedInvariant" in classification && classification.fixedInvariant === true,
+            refusal: "refusal" in classification && typeof classification.refusal === "string" ? classification.refusal : null,
         });
     }
     return await (0, permission_gate_1.checkPermission)({

@@ -114,6 +114,36 @@ const readJson = (p: string) => JSON.parse(fs.readFileSync(p, "utf8"));
 // would otherwise leave --settings / --mcp-config files in os.tmpdir().
 test.after(() => { for (const s of spawns) s.proc.emit("close", 0); });
 
+/** Gryphon's own folder, closed for reading in every mode (2.14.4): the API keys lie there. */
+const ownRules = (vault: string) => ["./.obsidian/plugins/gryphon", `/${vault}/.obsidian/plugins/gryphon`].flatMap((p) => [`Read(${p}/**)`, `Edit(${p}/**)`]);
+test("2.14.4: Claude Code can't read Gryphon's own folder, with the check files, without them, or with Protected Mode off", () => {
+  const vault = makeVault(), own = path.join(vault, ".obsidian", "plugins", "gryphon"); fs.mkdirSync(own, { recursive: true });
+  const running = { ...hooked(), absolutePluginDir: () => own }; fs.cpSync(hooked().absolutePluginDir(), own, { recursive: true });
+  const denied = (plugin: object) => readJson(valuesOf(launch(vault, { plugin }).args, "--settings")[0]).permissions.deny as string[];
+  const withCheck = launch(vault, { plugin: running }), s = readJson(valuesOf(withCheck.args, "--settings")[0]);
+  assert.ok(s.hooks, "precondition: the check is there");
+  // Under its real path, too, where the way to the vault is a link: the temporary folder itself is one on many Macs.
+  const both = (v: string) => [...new Set([...ownRules(v), ...ownRules(fs.realpathSync(v))])];
+  assert.deepEqual(s.permissions.deny, both(vault));
+  const linked = path.join(makeVault(), "way"); fs.symlinkSync(vault, linked, "junction");
+  const viaLink = readJson(valuesOf(launch(linked, { plugin: { ...running, absolutePluginDir: () => path.join(linked, ".obsidian", "plugins", "gryphon") } }).args, "--settings")[0]).permissions.deny as string[];
+  assert.deepEqual(viaLink, both(linked)); assert.ok(viaLink.includes(`Read(/${fs.realpathSync(vault)}/.obsidian/plugins/gryphon/**)`), "the real path is closed");
+  fs.rmSync(path.join(own, "hooks"), { recursive: true });
+  for (const plugin of [running, { ...running, settings: { protectedMode: false } }]) for (const r of ownRules(vault)) assert.ok(denied(plugin).includes(r), r);
+});
+
+test("2.14.4: an embedding app's memory file can't bring the keys in by an import", () => {
+  const vault = makeVault(), own = path.join(vault, ".obsidian", "plugins", "gryphon"), mem = path.join(vault, "CLAUDE.md"); fs.mkdirSync(own, { recursive: true });
+  fs.writeFileSync(path.join(own, "data.json"), "sk-made-up-7431"); fs.writeFileSync(path.join(vault, "more.md"), "MORE-RULES");
+  fs.writeFileSync(mem, "RULES\n@.obsidian/plugins/gryphon/data.json\n@more.md\n");
+  const quiet = console.error; console.error = () => {};
+  let text = ""; try { text = fs.readFileSync(valuesOf(launch(vault, { claudeCodeScope: { memoryFiles: [mem] } }).args, "--append-system-prompt-file")[0], "utf8"); } finally { console.error = quiet; }
+  assert.match(text, /RULES[^]*MORE-RULES/); assert.doesNotMatch(text, /sk-made-up/);
+  // A rules file that the app itself names there still holds.
+  const rules = path.join(own, "rules.md"); fs.writeFileSync(rules, "APP-RULES");
+  assert.match(fs.readFileSync(valuesOf(launch(vault, { claudeCodeScope: { memoryFiles: [rules] } }).args, "--append-system-prompt-file")[0], "utf8"), /APP-RULES/);
+});
+
 // ── 1. argv builder ────────────────────────────────────────────────────
 
 test("#25 default: scoped sources, strict MCP, --mcp-config = exactly the APPROVED vault .mcp.json servers", () => {
@@ -165,7 +195,7 @@ test("#25/#27 inheritUserConfig + mcpServers:'inherit' (every vault server appro
   ]);
   assert.deepEqual(readJson(mcpFile), { mcpServers: { kbhost: KBHOST_SERVER } });
   const { buildApprovalsStoreDenyGlobs } = require("@polleoai/gryphon-protect");
-  assert.deepEqual(readJson(settingsFile), { permissions: { deny: buildApprovalsStoreDenyGlobs() } });
+  assert.deepEqual(readJson(settingsFile), { permissions: { deny: [...buildApprovalsStoreDenyGlobs(), ...ownRules(vault)] } });
 });
 
 test("#25 explicit settingSources wins; [] emits an empty source list", () => {
@@ -208,22 +238,24 @@ test("#25 consumer --setting-sources via the legacy flat extraProcessArgs path (
 
 // ── settings file composition ─────────────────────────────────────────
 
-test("#25 Protected on: settings file carries all six hook events with autoMemoryEnabled:false merged in", () => {
-  const { args } = launch(makeVault(), { plugin: hooked() });
+test("#25 Protected on: settings file carries every hook event with autoMemoryEnabled:false merged in", () => {
+  const vault = makeVault(), plugin = hooked(), dir = plugin.absolutePluginDir();
+  const { args } = launch(vault, { plugin });
   const files = valuesOf(args, "--settings");
   assert.equal(files.length, 1, "exactly one --settings file");
   const s = readJson(files[0]);
   assert.deepEqual(Object.keys(s.hooks).sort(), Object.keys(HOOK_FILES).sort());
   assert.equal(s.autoMemoryEnabled, false);
-  assert.equal(s.permissions, undefined, "hooks and permissions.deny must never share a file");
+  // A rule there refuses before Gryphon's check could ask, so beside the hooks stands only what is never asked about.
+  assert.deepEqual(s.permissions, { deny: [...ownRules(vault), ...[...new Set([dir, fs.realpathSync(dir)])].flatMap((d) => [`Read(/${d}/**)`, `Edit(/${d}/**)`])] });
 });
 
 test("#25 Protected off: a scope-only settings file is still written (plus the approval-store deny, review #6)", () => {
-  const { args } = launch(makeVault());
+  const vault = makeVault(), { args } = launch(vault);
   const files = valuesOf(args, "--settings");
   assert.equal(files.length, 1);
   const { buildApprovalsStoreDenyGlobs } = require("@polleoai/gryphon-protect");
-  assert.deepEqual(readJson(files[0]), { permissions: { deny: buildApprovalsStoreDenyGlobs() }, autoMemoryEnabled: false });
+  assert.deepEqual(readJson(files[0]), { permissions: { deny: [...buildApprovalsStoreDenyGlobs(), ...ownRules(vault)] }, autoMemoryEnabled: false });
   if (process.platform !== "win32") assert.equal(fs.statSync(files[0]).mode & 0o777, 0o600);
 });
 

@@ -407,6 +407,7 @@
   font-size: 11px;
   color: var(--text-faint);
   padding: 2px 0;
+  white-space: pre-line; /* a compaction's summary has paragraphs */
 }
 
 /* Issue #28: /new boundary marker — thin centered divider so the user
@@ -849,6 +850,7 @@
 .gryphon-permission-summary {
   word-break: break-all;
   overflow-wrap: anywhere;
+  white-space: pre-wrap; /* a second line of a command must not look like part of the first */
 }
 
 /* ── Protected-operation warning banner ─────────────────────────────── */

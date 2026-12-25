@@ -142,7 +142,7 @@ async function main() {
   // across resume, etc.). GRYPHON_HOOK_PROVIDER is set by each CLI's
   // hook adapter at spawn time. Purely advisory: classify decisions
   // don't depend on it; it only targets the next-spawn signal.
-  const provider = process.env.GRYPHON_HOOK_PROVIDER || null;
+  const provider = process.env.GRYPHON_HOOK_DIALECT === "antigravity" ? "antigravity-cli" : process.env.GRYPHON_HOOK_PROVIDER || null;
   // `toolName` is a string here, so `input` is an object.
   const hookInput = input as Record<string, unknown>;
 

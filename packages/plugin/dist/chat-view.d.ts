@@ -194,7 +194,6 @@ interface ChatSettings {
     permissionMode?: string;
     providerPreference?: string;
     lastSessionId?: string | null;
-    compactionSummary?: string | null;
     memoryArchiveAgeDays?: number;
     autoCompactSdk?: boolean;
     useExactTokenCounting?: boolean;
@@ -445,6 +444,10 @@ declare class GryphonChatView extends ItemView {
     _compactionPending: boolean;
     _compactSummaryPending: boolean;
     _autoCompactInProgress: boolean;
+    /** The request for a summary is sent once more, after the oldest turns were cut. */
+    _compactRetryScheduled: boolean;
+    /** That request, as it stands in `messages`. */
+    _compactRequest: ChatMessage | undefined;
     _autoRetryFired: boolean;
     _pendingLoadWarning: string | null;
     _autoCompactRetryText: string;
@@ -465,10 +468,8 @@ declare class GryphonChatView extends ItemView {
         dropped: number;
         cap?: number;
     } | null;
-    _pendingSdkHistory: Array<{
-        role: string;
-        content: string;
-    }> | null;
+    /** A compaction's summary not sent yet; "" once it was, or was dropped. */
+    _waitingSummary: string | undefined;
     _projectionLastResult: ContextProjection | null;
     _projectionSources: ContextSources | null;
     _triggerKwCache: Set<string> | null;
@@ -909,11 +910,21 @@ declare class GryphonChatView extends ItemView {
     /**
      * Commit a compaction: archive the current chat-history, clear the
      * message buffer, abort the current session, and store the summary
-     * so the next spawn injects it via --append-system-prompt.
+     * so that it goes out with the next message.
      */
     _commitCompaction(summaryText: string, opts?: {
         auto?: boolean;
     }): Promise<void>;
+    /**
+     * The summary that waits for the next message to an assistant that keeps its own session (a program such as
+     * Claude Code). In memory, and in Obsidian's storage on this computer so that it survives a restart; never in the
+     * vault, where somebody else's could bring one of its own (2.14.4). Obsidian before 1.8.7 has no such storage:
+     * there it lasts until Obsidian closes.
+     */
+    _pendingSummary(): string | null;
+    _summaryKey(): string;
+    _keptSummary(): string | null;
+    _setPendingSummary(text: string | null): void;
     _cmdOpenSettings(): void;
     /**
      * Build the diagnostic context shared by /version, /status, /doctor,
@@ -1107,10 +1118,19 @@ declare class GryphonChatView extends ItemView {
      * existing call sites (which only consume the seed array) don't have
      * to change. Read AFTER calling `_extractLlmTurnsFromFullHistory`.
      */
-    _extractLlmTurnsFromFullHistory(): {
+    _extractLlmTurnsFromFullHistory(transcript?: ChatMessage[]): {
         role: string;
         content: string;
     }[];
+    /**
+     * The chat as a provider without a session of its own (API key) has to know it: everything up to the message being
+     * sent. Read from the live chat whenever a provider is built, so that a stop, an error, or another model or
+     * provider doesn't cost the assistant its memory (until 2.14.3 only the first one after loading got it).
+     */
+    _liveLlmHistory(): Array<{
+        role: string;
+        content: string;
+    }>;
     /**
      * Issue #28: handler for /new (and /reset-context alias). Inserts a
      * boundary marker into the persisted history so the NEXT seed-history
@@ -1126,14 +1146,6 @@ declare class GryphonChatView extends ItemView {
      * save), and `_extractLlmTurnsFromFullHistory` looks for it explicitly.
      */
     _cmdResetContext(): void;
-    /**
-     * Return (and clear) the pending SDK seed history. One-shot — after
-     * the first createProvider consumes it, subsequent calls get [].
-     */
-    _consumeRestoredLlmHistory(): {
-        role: string;
-        content: string;
-    }[];
     /**
      * Prompt history for terminal-style ArrowUp/Down navigation. Derived
      * from the persisted message log so it survives reloads — the user's
@@ -1438,6 +1450,11 @@ declare class GryphonChatView extends ItemView {
     startStreamingMessage(): HTMLDivElement;
     replaceStreamingContent(fullText: string): void;
     finalizeStreamingMessage(text: string, doneStatus?: string, source?: string, thinking?: string[] | null): void;
+    /**
+     * The assistant didn't deliver a summary: an error, a stop, or an empty answer. The chat stays as it is. Until
+     * 2.14.3 an automatic compaction went on with nothing and emptied the chat.
+     */
+    _compactionFailed(): void;
     /**
      * Flash a plugin-level message in the status bar. Transient — gets
      * overwritten by the next tool event or turn. Use this for feedback

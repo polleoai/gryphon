@@ -47,6 +47,7 @@ import {
 import { resolveActivePatterns } from "./path-utils";
 import { approvalsDir } from "./mcp-approvals";
 import * as os from "os";
+import * as path from "path";
 
 // Default Obsidian config-folder name. Held as a const (not an inline literal)
 // so the deny-glob below reads as the intentional pattern it is — this is a
@@ -479,6 +480,20 @@ function buildApprovalsStoreDenyGlobs(): string[] {
 }
 
 /**
+ * Gryphon's own folder, closed for every tool of Claude Code that reads files (2.14.4). Claude Code applies a rule for
+ * Read to its searches as well, which a check of single calls can't do; notebooks fall under Edit. The short form starts at the vault, where
+ * Claude Code runs; the long one only if the path holds no character that means something in a rule.
+ */
+function buildOwnFolderDenyGlobs(vaultRoot: string, ownDir: string): string[] {
+  const slashes = (p: string) => p.replace(/\\/g, "/");
+  const rel = slashes(path.relative(vaultRoot, ownDir)), abs = slashes(ownDir).replace(/^([A-Za-z]):/, (_m: string, d: string) => `/${d.toLowerCase()}`);
+  const out: string[] = [], close = (p: string) => out.push(`Read(${p}/**)`, `Edit(${p}/**)`);
+  if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) close(`./${rel}`);
+  if (!/[()[\]{}*?!\\]/.test(abs)) close(`/${abs}`);
+  return out;
+}
+
+/**
  * Build the full CC `--disallowedTools` glob array for the user's
  * active protected-pattern selections.
  *
@@ -514,6 +529,7 @@ function buildDisallowedTools(security: Record<string, unknown> | null | undefin
 export {
   buildDisallowedTools,
   buildApprovalsStoreDenyGlobs,
+  buildOwnFolderDenyGlobs,
   // Exported for unit tests only:
   _globsForPath,
   _globsForCommand,

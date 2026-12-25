@@ -9,7 +9,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { resolveVaultPath, PathOutsideVaultError } from "@polleoai/gryphon-protect";
+import { attackDetector, ownFolder, resolveVaultPath, OWN_FOLDER_REFUSAL, PathOutsideVaultError } from "@polleoai/gryphon-protect";
 
 interface ReadInput {
   file_path: string;
@@ -77,6 +77,14 @@ async function execute(input: ReadInput, ctx: ReadToolContext) {
       return _error(`Path is outside the vault: ${filePath}. SDK-mode tools can only access files within the vault.`);
     }
     return _error(String((e as Error).message || e));
+  }
+
+  const own = ownFolder(ctx);
+  if (own.holds(resolved)) return _error(OWN_FOLDER_REFUSAL);
+  if (own.otherSettings(resolved)) {
+    // Another plugin's settings can hold its passwords: the only reading that asks.
+    const perm = (await attackDetector.gate(attackDetector.classify("Read", { file_path: resolved }, ctx as never), { ctx, action: "read", target: filePath, kind: "fileEdit", cacheable: false }));
+    if (!perm.allow) return _error(perm.reason);
   }
 
   let stat;

@@ -5,7 +5,7 @@
  */
 
 import { Notice, requireApiVersion } from "obsidian";
-import type { ButtonComponent } from "obsidian";
+import type { App, ButtonComponent } from "obsidian";
 
 /**
  * Style a button the way ButtonComponent.setWarning() does, without the
@@ -31,4 +31,15 @@ export function noticeWithElement(message: string, duration?: number): { notice:
   fragment.appendChild(text);
   const notice = new Notice(fragment, duration);
   return { notice, el: text.parentElement };
+}
+
+/**
+ * Obsidian's storage for one vault on this computer, outside the vault's folder. It came with 1.8.7: before that,
+ * load() finds nothing and save() does nothing.
+ */
+export function vaultStorage(app: App): { load(key: string): unknown; save(key: string, value: string | null): void } {
+  return {
+    load: (key) => (requireApiVersion("1.8.7") && typeof app.loadLocalStorage === "function" ? (app.loadLocalStorage(key) as unknown) : null),
+    save: (key, value) => { if (requireApiVersion("1.8.7") && typeof app.saveLocalStorage === "function") app.saveLocalStorage(key, value); },
+  };
 }

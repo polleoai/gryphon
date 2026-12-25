@@ -97,6 +97,8 @@ async function execute(input, ctx) {
         }
         return _error(String(e.message || e));
     }
+    if ((0, gryphon_protect_1.ownFolder)(ctx).holds(resolved))
+        return _error(gryphon_protect_1.OWN_FOLDER_REFUSAL);
     // Refuse to overwrite a directory
     if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
         return _error(`Path is a directory, not a file: ${filePath}`);

@@ -22,6 +22,7 @@ declare module "@polleoai/gryphon-provider-runtime/providers/claude-code/hook-se
   export const DEFAULT_HOOK_TIMEOUTS: {
     PreToolUse: number;
     PostToolUse: number;
+    PostToolUseFailure: number;
     SessionStart: number;
     SessionEnd: number;
     UserPromptSubmit: number;
@@ -30,7 +31,7 @@ declare module "@polleoai/gryphon-provider-runtime/providers/claude-code/hook-se
   type HookEvent = keyof typeof DEFAULT_HOOK_TIMEOUTS;
   type HookGroup = { matcher: string; hooks: Record<string, string | number>[] }[];
   export const HOOK_FILES: Record<string, string>;
-  export const POSTTOOL_MATCHER: "WebFetch|WebSearch|Bash|Read|Glob|Grep|Write";
+  export const POSTTOOL_MATCHER: "";
   export function buildHookSettings(params: {
     pluginDir: string;
     socketPath: string;

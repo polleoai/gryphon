@@ -50,11 +50,16 @@ declare function buildFraming({ tool, sourceDetail, injectionHits }?: {
     injectionHits?: unknown[];
 }): string;
 /**
- * Decide whether a given tool's output should be framed at all. Centralised
- * here so Anthropic API mode and the PostToolUse hook agree. Read-path nuance (in-vault
- * vs outside-vault, provenance-tagged vs untagged) is decided by the caller
- * before invoking buildFraming; this function's Read branch assumes the
- * caller already determined the file is in the "untrusted" bucket.
+ * Tools whose result is NOT text from outside. Everything else is framed, a name we don't know included:
+ * until 2.14.4 a list said which tools ARE framed, so PowerShell, Monitor and every MCP tool were skipped
+ * without a word. A new entry needs a reason like the ones here.
  */
-declare function shouldFrame(tool: string): boolean;
-export { buildFraming, shouldFrame, TOOL_LABELS, };
+declare const NOT_OUTSIDE_TEXT: ReadonlySet<string>;
+/**
+ * Whether a tool's output should be framed. One rule for the key chats and the PostToolUse hook. Which files
+ * inside the vault are exempt is the hook's own decision, before it calls buildFraming.
+ */
+declare function shouldFrame(tool: unknown): boolean;
+/** Where a tool's text came from, for the framing: the address, search, command, file or pattern it was called with. */
+declare function describeSource(tool: string, input: unknown): string | undefined;
+export { buildFraming, describeSource, shouldFrame, NOT_OUTSIDE_TEXT, TOOL_LABELS, };

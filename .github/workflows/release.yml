@@ -73,6 +73,11 @@ permissions:
   id-token: write       # OIDC token used for sigstore signing
   attestations: write   # publish the attestation to GitHub
 
+# Two runs of one tag wait for each other: the later one checks the tag again before it writes.
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 env:
   # Resolves to the input tag on manual dispatch, or the pushed tag on
   # the push trigger. Used by every downstream step instead of github.ref_name
@@ -105,8 +110,22 @@ jobs:
       - name: Checkout the tagged commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ env.TAG_NAME }}
+          # The full name: for a plain "2.14.4" this action takes a BRANCH of that name before the tag.
+          ref: refs/tags/${{ env.TAG_NAME }}
           fetch-depth: 0   # so CHANGELOG-extraction can see history
+          persist-credentials: false   # dependency install scripts run below; they get no write token
+
+      - name: Check that this is the tag's commit
+        # Before anything is installed or built.
+        env:
+          PUSHED_SHA: ${{ github.event_name == 'push' && github.sha || '' }}
+        run: |
+          head=$(git rev-parse --verify HEAD)
+          tag=$(git rev-parse --verify "refs/tags/$TAG_NAME^{commit}")
+          if [ "$head" != "$tag" ] || { [ -n "$PUSHED_SHA" ] && [ "$head" != "$PUSHED_SHA" ]; }; then
+            echo "Checked out $head, but tag $TAG_NAME is $tag (pushed: ${PUSHED_SHA:-manual run})"; exit 1
+          fi
+          echo "Building $head, the commit of tag $TAG_NAME"
 
       - name: Set up Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -169,6 +188,17 @@ jobs:
           fi
           echo "notes-file=/tmp/release-notes.md" >> "$GITHUB_OUTPUT"
 
+      - name: Check that the tag still names what was built
+        # The build takes a while. A tag moved meanwhile must not get these files.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          now=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG_NAME" --jq .sha)
+          head=$(git rev-parse --verify HEAD)
+          if [ "$now" != "$head" ]; then
+            echo "Built $head, but tag $TAG_NAME is now '$now'"; exit 1
+          fi
+
       - name: Create or update the GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
@@ -221,6 +251,14 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.ref }}
+          persist-credentials: false
+
+      - name: Check that this is the pushed commit
+        env:
+          PUSHED_SHA: ${{ github.sha }}
+        run: |
+          head=$(git rev-parse --verify HEAD)
+          if [ "$head" != "$PUSHED_SHA" ]; then echo "Checked out $head, but $PUSHED_SHA was pushed"; exit 1; fi
 
       - name: Set up Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

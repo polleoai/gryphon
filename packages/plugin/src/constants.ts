@@ -845,9 +845,6 @@ const DEFAULT_SETTINGS = {
   // queries/month at https://brave.com/search/api/. Empty string means
   // WebSearch returns an instructive error telling the user how to set it.
   braveSearchApiKey: "",
-  // Holds the compaction summary produced by /compact, consumed by the
-  // NEXT process spawn via --append-system-prompt. Cleared after first use.
-  compactionSummary: null,
   // Upper bound (in megabytes) for SDK-mode Read and Edit tool calls.
   // Obsidian's Electron renderer has less heap than Node's 2 GB default,
   // so an uncapped Read on a 500 MB log file would OOM. 10 MB is generous

@@ -74,7 +74,7 @@ synced paths.
 Two options:
 
 1. **Move the vault** to a non-synced location. In Obsidian: close the vault, move the folder in your file manager, reopen Obsidian and "Open folder as vault" pointing at the new location. All your notes, plugin configs, and history move with it.
-2. **Accept the risk and rely on Gryphon's defensive check.** If a sync conflict renames a hook script (e.g. \`hooks\` → \`hooks 2\`), Gryphon detects the missing script on next launch and shows a toast: "Gryphon: CLI hook protection disabled — falling back to deny-list." You'd then rename the folder back manually (or reinstall). You stay protected by the \`--disallowedTools\` fallback in the meantime, but you lose the approve-per-call modal UX until the rename is fixed.
+2. **Accept the risk and rely on Gryphon's defensive check.** If a sync conflict renames a hook script (e.g. \`hooks\` → \`hooks 2\`), Gryphon detects the missing script on next launch and shows a toast: "Gryphon: advanced protections unavailable." You'd then rename the folder back manually (or reinstall). You stay protected by the \`--disallowedTools\` fallback in the meantime, but you lose the approve-per-call modal UX until the rename is fixed.
 
 Sync services are also a concern for \`chat-history.json\`, \`data.json\`, and \`provenance.json\` — Gryphon writes these at runtime, and if two devices edit the vault simultaneously you may get conflict copies. Single-device use is the simple answer; multi-device users should either not use a single shared vault across live Obsidian sessions or accept occasional conflict files to clean up.
 
@@ -193,10 +193,10 @@ shape that response:
 | **ON** | ON | Refused outright with a prescriptive reason. No modal. |
 | **OFF** | — | Not enforced. Protected patterns are treated like any other op; your permission mode (Prompt / Safe / YOLO) governs them entirely. |
 
-**Auto-deny** is useful for batch work where you'd rather edit Settings
-once than dismiss repeated modals. Protected Mode ON + Auto-deny ON
-gives you predictable automation without silent approvals of dangerous
-ops.
+**Auto-deny** only changes what happens to protected operations. Other
+commands and edits follow your permission mode, so Prompt still asks. For work
+without any questions, choose YOLO with Protected Mode ON and Auto-deny
+ON: protected operations are refused, and the rest runs.
 
 **Turning Protected Mode OFF** disables the pattern-based override
 entirely. In YOLO mode with Protected Mode OFF, protected patterns
@@ -254,7 +254,8 @@ vault containing irreplaceable content, it may not be.
 If you want Claude to always ask before touching specific folders or
 files inside your vault, add them under **Settings → Gryphon →
 Protect file paths → Your rules**. Writes to matching paths always
-prompt — even in Safe or YOLO mode.
+ask you first — even in Safe or YOLO mode — or are refused where the
+assistant can't ask (see "Command-line assistants are different").
 
 Examples:
 
@@ -371,8 +372,12 @@ chat message or Claude invokes a network-using tool in response.
 
 **Your API key** lives in
 \`{vault}/.obsidian/plugins/gryphon/data.json\` and is sent only as an
-\`x-api-key\` header to \`api.anthropic.com\` in Anthropic API mode. Never logged,
-never exported to another file.
+\`x-api-key\` header to \`api.anthropic.com\` in Anthropic API mode. Gryphon doesn't
+log or export it. In chats with an API key, the assistant's file tools can't open
+that folder (since 2.14.4). If you use a program as the assistant (Claude Code,
+Codex, Antigravity, Gemini CLI) or MCP servers, keep no key in Gryphon: for them
+the folder isn't fully closed. Gemini CLI needs a Google key: give it as the
+environment variable \`GOOGLE_API_KEY\`.
 
 **Vault content** is sent to the Anthropic API (Anthropic API mode) or to your
 locally-installed \`claude\` CLI (Claude Code mode) only when Claude invokes a
@@ -509,7 +514,10 @@ If neither works, switch to Anthropic API mode and supply an Anthropic API key.
 
 ### Claude Code mode (Windows): tool-use modals don't appear
 
-Windows Claude Code mode requires:
+If you installed Gryphon from Obsidian's directory, that is normal: the
+install doesn't include the files Gryphon needs to ask you, and Claude
+Code refuses protected operations instead. Otherwise, Windows Claude
+Code mode requires:
 
 1. **Git for Windows** installed (Gryphon uses Git Bash for some
    internal paths). Download from [git-scm.com](https://git-scm.com).

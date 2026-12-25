@@ -119,6 +119,9 @@ export const buildDenyReason = denyCopy.buildDenyReason;
 export const PermissionIPCServer = permissionIpcServer.PermissionIPCServer;
 export const defaultSocketPath = permissionIpcServer.defaultSocketPath;
 export const ProvenanceStore = provenanceStore.ProvenanceStore;
+export { readOwnFile } from "./safe-read";
+export { ownFolder, ownFolders, plainWindowsName, OWN_FOLDER_REFUSAL } from "./own-folder";
+export const buildOwnFolderDenyGlobs = ccDisallowTranslator.buildOwnFolderDenyGlobs;
 export const sweepGryphonOrphans = tmpfileSweeper.sweepGryphonOrphans;
 export const buildDisallowedTools = ccDisallowTranslator.buildDisallowedTools;
 export const buildApprovalsStoreDenyGlobs = ccDisallowTranslator.buildApprovalsStoreDenyGlobs;
@@ -158,7 +161,7 @@ export { patchTargets };
 // R3-1: a CODEX_HOME that only marks the vault untrusted (hooks down).
 export const codexTrustOnlyOverlay = buildTrustOnlyOverlay;
 export const ensureStoreGuardScript = storeGuard.ensureStoreGuardScript;
-export { checkScriptsProblem, checkScriptsState, trustedCheckScripts } from "./check-scripts";
+export { checkScriptsProblem, checkScriptsState, checkScriptsWereHere, trustedCheckScripts } from "./check-scripts";
 export const snapshotSecurityStore = securitySettings.snapshotSecurityStore;
 export const checkSecurityStoreTamper = securitySettings.checkSecurityStoreTamper;
 export const onSecurityStoreTamper = securitySettings.onSecurityStoreTamper;

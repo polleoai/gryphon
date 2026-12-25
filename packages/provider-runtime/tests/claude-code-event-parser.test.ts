@@ -231,7 +231,8 @@ test("_handleStaleSession fires once, drops the stale resume, and notifies the h
 test("abort() ends stdin, tree-kills, clears state, and rejects the pending turn", () => {
   const { p } = makeProvider();
   const child = new EventEmitter();
-  child.pid = 4242; child.exitCode = null; child.signalCode = null;
+  // A made-up pid: above every system's highest one, so the real process.kill finds nobody (4242 could be a running group).
+  child.pid = 1073741824; child.exitCode = null; child.signalCode = null;
   let stdinEnded = false, killed = false;
   child.stdin = { end: () => { stdinEnded = true; } };
   child.kill = () => { killed = true; return true; };

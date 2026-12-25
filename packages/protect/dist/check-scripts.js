@@ -33,6 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.checkScriptsWereHere = checkScriptsWereHere;
 exports.trustedCheckScripts = trustedCheckScripts;
 exports.checkScriptsState = checkScriptsState;
 exports.checkScriptsProblem = checkScriptsProblem;
@@ -171,5 +172,20 @@ function trustedCheckScripts(pluginDir) {
     catch (e) {
         return failed(`${dir}: ${e.message}`);
     }
+    try {
+        fs.writeFileSync(_hadFile(pluginDir), "", { mode: 0o600 });
+    }
+    catch { /* the note only decides which message comes later */ }
     return { ok: true, dir };
 }
+/** A note outside the vault, per plugin folder: this install has had its check scripts. */
+function _hadFile(pluginDir) {
+    let real = pluginDir;
+    try {
+        real = fs.realpathSync(pluginDir);
+    }
+    catch { /* as given */ }
+    return path.join((0, mcp_approvals_1.approvalsDir)(), "hooks", `had-${_sha(Buffer.from(real)).slice(0, 16)}`);
+}
+/** Whether this install has had its check scripts: if they are gone now, that is a fault and not a kind of install. */
+function checkScriptsWereHere(pluginDir) { return fs.existsSync(_hadFile(pluginDir)); }

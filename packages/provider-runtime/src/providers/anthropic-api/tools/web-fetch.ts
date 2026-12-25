@@ -184,7 +184,7 @@ async function execute(input: WebFetchInput, ctx: WebFetchToolContext) {
     ]);
   } catch (e) {
     if (e === timeoutError) return _error(timeoutError.message);
-    return _error(`Fetch failed: ${(e as Error).message}`);
+    return _serverError(`Fetch failed: ${String((e as Error).message).slice(0, 300)}`); // it can name the host of a redirect
   }
 
   if (response.status < 200 || response.status >= 300) {
@@ -201,8 +201,8 @@ async function execute(input: WebFetchInput, ctx: WebFetchToolContext) {
     ""
   ).toLowerCase();
   if (!_isAllowedContentType(contentType)) {
-    return _error(
-      `Unsupported content type: ${contentType || "(unknown)"}. ` +
+    return _serverError(
+      `Unsupported content type: ${_namedType(contentType)}. ` +
       `WebFetch only handles text-based responses (text/*, application/json, ` +
       `application/xml, application/xhtml+xml). For binaries (PDFs, Office, ` +
       `archives, images, etc.), ask the assistant to use Bash with curl/wget ` +
@@ -426,6 +426,17 @@ function _ok(text: string) {
 
 function _error(text: string) {
   return { content: [{ type: "text", text: `Error: ${text}` }], isError: true };
+}
+
+/** An error that repeats something the server chose: marked as text from outside, like its page would be. */
+function _serverError(text: string) { return { ..._error(text), fromOutside: true }; }
+
+/** The type's name if it is a common one. A server can write anything there, sentences included. */
+function _namedType(contentType: string): string {
+  const m = /^(application|audio|font|image|model|video)\/([\w.+-]+)/.exec(contentType);
+  if (!m) return "(not a known one)";
+  return /^(pdf|zip|gzip|x-tar|octet-stream|msword|vnd\.(?:openxmlformats|ms|oasis)[\w.-]{0,70}|epub\+zip|png|jpe?g|gif|webp|avif|bmp|tiff|mpeg|mp4|webm|ogg|wav|woff2?|wasm)$/.test(m[2])
+    ? `${m[1]}/${m[2]}` : `${m[1]}/(other)`;
 }
 
 // Strict allowlist — only these media types are delivered to the model.

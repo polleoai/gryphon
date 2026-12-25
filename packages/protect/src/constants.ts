@@ -831,6 +831,7 @@ const PACKAGE_INSTALL_COMMAND_PATTERNS = DEFAULT_PROTECTED_COMMANDS
 // title at render time (see attack-detector.js).
 const PROTECTED_CATEGORIES = {
   "modifies-gryphon":       "⚠ Modifies Gryphon's own settings",
+  "reads-keys":            "⚠ Opens a file that can hold passwords",
   "modifies-editor":       "⚠ Modifies Obsidian / editor settings",
   "runs-arbitrary-code":   "⚠ Runs code that could do anything",
   "escalates-privileges":  "⚠ Asks for administrator access",

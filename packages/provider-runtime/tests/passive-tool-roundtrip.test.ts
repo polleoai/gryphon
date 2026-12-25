@@ -8,7 +8,8 @@ const { createPassiveSession } = require("../src/passive/index");
 
 function makeFakeChild() {
   const child: any = new EventEmitter();
-  child.pid = 4243;
+  // A made-up pid: above every system's highest one, so the real process.kill finds nobody (4242 could be a running group).
+  child.pid = 1073741825;
   child.exitCode = null; child.signalCode = null;
   child._writes = [];
   child.stdin = { write: (s: string) => { child._writes.push(s); return true; }, end() {} };

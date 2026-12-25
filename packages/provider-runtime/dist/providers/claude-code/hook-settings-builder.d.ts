@@ -39,6 +39,7 @@
 declare const DEFAULT_HOOK_TIMEOUTS: {
     PreToolUse: number;
     PostToolUse: number;
+    PostToolUseFailure: number;
     SessionStart: number;
     SessionEnd: number;
     UserPromptSubmit: number;
@@ -52,7 +53,7 @@ interface HookSettingsParams {
     timeouts?: Partial<Record<HookEvent, number>>;
 }
 declare const HOOK_FILES: Record<string, string>;
-declare const POSTTOOL_MATCHER = "WebFetch|WebSearch|Bash|Read|Glob|Grep|Write";
+declare const POSTTOOL_MATCHER = "";
 /**
  * Build the settings JSON object. The caller is responsible for
  * writing it to disk (use `writeHookSettingsFile`) and passing the
@@ -71,6 +72,10 @@ declare function buildHookSettings(params: HookSettingsParams): {
             hooks: Record<string, string | number>[];
         }[];
         PostToolUse: {
+            matcher: string;
+            hooks: Record<string, string | number>[];
+        }[];
+        PostToolUseFailure: {
             matcher: string;
             hooks: Record<string, string | number>[];
         }[];

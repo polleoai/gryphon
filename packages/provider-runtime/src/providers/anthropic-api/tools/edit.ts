@@ -17,7 +17,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { resolveVaultPath, PathOutsideVaultError } from "@polleoai/gryphon-protect";
+import { ownFolder, resolveVaultPath, OWN_FOLDER_REFUSAL, PathOutsideVaultError } from "@polleoai/gryphon-protect";
 import { attackDetector } from "@polleoai/gryphon-protect";
 
 interface EditInput {
@@ -128,6 +128,14 @@ async function execute(input: EditInput, ctx: EditToolContext) {
       return _error(`Path is outside the vault: ${filePath}.`);
     }
     return _error(String((e as Error).message || e));
+  }
+
+  // Before looking inside: the answers below say whether a text is in the file.
+  const own = ownFolder(ctx);
+  if (own.holds(resolved)) return _error(OWN_FOLDER_REFUSAL);
+  if (own.otherSettings(resolved)) {
+    const asked = await attackDetector.gate(attackDetector.classify("Read", { file_path: resolved }, ctx), { ctx, action: "edit", target: filePath, kind: "fileEdit", cacheable: false });
+    if (!asked.allow) return _error(asked.reason);
   }
 
   let stat;

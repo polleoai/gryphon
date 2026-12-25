@@ -64,6 +64,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import * as crypto from "crypto";
+import { readOwnFile } from "./safe-read";
 
 const STORE_VERSION = 1;
 const FILENAME = "provenance.json";
@@ -144,12 +145,11 @@ class ProvenanceStore {
    */
   _reloadFromDisk() {
     this._loadError = null;
-    let raw;
-    try {
-      raw = fs.readFileSync(this._file, "utf8");
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") {
-        // Legitimate empty store — never written before.
+    // It names notes, web addresses and commands: never another vault's, through a link in this one (2.14.4).
+    const read = readOwnFile(this._file);
+    if (read.why) {
+      if (read.why !== "error") {
+        // Legitimate empty store — never written before, or not this vault's.
         this._data = { version: STORE_VERSION, paths: {} };
         this._loaded = true;
         return true;
@@ -159,14 +159,14 @@ class ProvenanceStore {
       // Mutations are blocked until the next successful load (see
       // _persist), so a transient FS issue can't silently destroy
       // months of accumulated tags.
-      this._loadError = e instanceof Error ? e : new Error(String(e));
+      this._loadError = read.error as Error;
       this._loaded = true;
       try { console.warn(`[gryphon/provenance] load failed (writes blocked until cleared): ${this._loadError.message}`); } catch { /* ignore */ }
       return false;
     }
 
     try {
-      const parsed = JSON.parse(raw) as { version?: unknown; paths?: unknown } | null;
+      const parsed = JSON.parse(read.raw as string) as { version?: unknown; paths?: unknown } | null;
       if (parsed && typeof parsed === "object" && parsed.paths && typeof parsed.paths === "object") {
         this._data = {
           version: typeof parsed.version === "number" ? parsed.version : STORE_VERSION,

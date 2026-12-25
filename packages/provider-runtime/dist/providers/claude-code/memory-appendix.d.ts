@@ -33,7 +33,8 @@ interface MemoryAppendix {
 }
 /** `@path` tokens outside fenced and inline code, in document order. */
 declare function findImports(text: string): string[];
-declare function buildMemoryAppendix(files: string[]): MemoryAppendix;
+/** `closed`: files that never go into an assistant's text, whoever imports them (Gryphon's own folder, with its keys). */
+declare function buildMemoryAppendix(files: string[], closed?: (file: string) => boolean): MemoryAppendix;
 /**
  * Write the assembled memory for `--append-system-prompt-file`. Same temp
  * family and flags as the --settings file (`wx` refuses a pre-planted

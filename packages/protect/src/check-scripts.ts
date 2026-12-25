@@ -100,7 +100,17 @@ function trustedCheckScripts(pluginDir: string): Trusted {
   } catch (e) {
     return failed(`${dir}: ${(e as Error).message}`);
   }
+  try { fs.writeFileSync(_hadFile(pluginDir), "", { mode: 0o600 }); } catch { /* the note only decides which message comes later */ }
   return { ok: true, dir };
 }
 
-export { trustedCheckScripts, checkScriptsState, checkScriptsProblem };
+/** A note outside the vault, per plugin folder: this install has had its check scripts. */
+function _hadFile(pluginDir: string): string {
+  let real = pluginDir;
+  try { real = fs.realpathSync(pluginDir); } catch { /* as given */ }
+  return path.join(approvalsDir(), "hooks", `had-${_sha(Buffer.from(real)).slice(0, 16)}`);
+}
+/** Whether this install has had its check scripts: if they are gone now, that is a fault and not a kind of install. */
+function checkScriptsWereHere(pluginDir: string): boolean { return fs.existsSync(_hadFile(pluginDir)); }
+
+export { checkScriptsWereHere, trustedCheckScripts, checkScriptsState, checkScriptsProblem };

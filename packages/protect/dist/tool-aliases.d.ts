@@ -22,4 +22,10 @@ declare function patchTargets(input: unknown): string[];
  */
 declare const MAX_CD_DIRS = 256;
 declare function shellCdDirs(command: unknown): string[];
-export { TOOL_ALIASES, patchTargets, patchTargetsInfo, shellCdDirs, MAX_CD_DIRS };
+/**
+ * Antigravity's tools that only read, or only talk to the user. Gryphon starts it with its own questions switched
+ * off, so Gryphon's answer is the only one there: a name that isn't on this list, a new one included, follows the
+ * permission mode like a command (2.14.4). For the other assistants an unknown name is still allowed.
+ */
+declare const ANTIGRAVITY_READS: ReadonlySet<string>;
+export { ANTIGRAVITY_READS, TOOL_ALIASES, patchTargets, patchTargetsInfo, shellCdDirs, MAX_CD_DIRS };

@@ -212,21 +212,24 @@ function _formatTaggedAt(iso: unknown): string {
  * payload. Used by the IPC `classify` handler so CLI-mode modals read
  * the same as SDK-mode modals.
  */
+/** For a sentence in the chat; the window shows all. */
+function _short(target: string): string { return target.length > 80 ? target.slice(0, 77) + "..." : target; }
+
 function _deriveActionTarget(tool: string, input: ToolInput): { action: string; target: string } {
-  if (tool === "Write") return { action: "write", target: input.file_path || "?" };
+  const file = input.file_path || (input as { notebook_path?: string }).notebook_path;
+  if (tool === "Write") return { action: "write", target: file || JSON.stringify(input) };
   if (tool === "Edit") {
     // R43-3: a Codex apply_patch names its files in the patch text.
-    const targets = input.file_path ? [] : patchTargets(input);
-    return { action: "edit", target: input.file_path || (targets.length ? targets.join(", ") : "?") };
+    const targets = file ? [] : patchTargets(input);
+    return { action: "edit", target: file || (targets.length ? targets.join(", ") : JSON.stringify(input)) };
   }
   // Both Bash (POSIX) and PowerShell (Windows) are shell-exec tools
   // with a `command` string and need the same modal wording.
   if (tool === "Bash" || tool === "PowerShell") {
-    const cmd = typeof input.command === "string" ? input.command : "";
-    const preview = cmd.length > 80 ? cmd.slice(0, 77) + "..." : cmd;
-    return { action: "run", target: preview || "(empty command)" };
+    // All of it: the window is where the user decides, and it says itself where it cuts a very long one.
+    return { action: "run", target: typeof input.command === "string" && input.command ? input.command : JSON.stringify(input) };
   }
-  return { action: tool.toLowerCase(), target: JSON.stringify(input).slice(0, 80) };
+  return { action: tool.toLowerCase(), target: JSON.stringify(input) };
 }
 
 /**
@@ -347,8 +350,9 @@ class GryphonSettingTab extends PluginSettingTab {
       tooltip:
         "Master switch for the protected-pattern feature.\n\n" +
         "ON (default): patterns below are enforced. The Auto-deny " +
-        "sub-toggle picks the response — approve/deny modal (default) " +
-        "or outright refusal with no modal.\n\n" +
+        "sub-toggle picks the response — a question to you (default) " +
+        "or outright refusal. Where the assistant can't ask you, as with " +
+        "Claude Code in an install from Obsidian's directory, it refuses.\n\n" +
         "OFF: patterns below are NOT enforced. Matches are treated " +
         "like any other op and follow your permission mode (Prompt / " +
         "Safe / YOLO) entirely. In YOLO this means protected patterns " +
@@ -388,8 +392,9 @@ class GryphonSettingTab extends PluginSettingTab {
           "ON: protected matches are refused immediately with a " +
           "prescriptive reason (open Settings → uncheck the matching " +
           "pattern → ask again). No approve/deny modal appears. " +
-          "Useful for batch work where you'd rather edit Settings " +
-          "once than dismiss repeated modals. " +
+          "Other commands and edits follow your permission mode: Prompt still " +
+          "asks. For work without any questions, choose YOLO; protected " +
+          "operations are still refused there. " +
           "OFF (default): protected matches open the approve/deny " +
           "modal so you can decide case-by-case.",
         toggleKey: "autoDenyProtected",
@@ -399,7 +404,7 @@ class GryphonSettingTab extends PluginSettingTab {
 
     this._renderProtectedChecklist(protectedContainer, {
       title: "Protect file paths",
-      shortDesc: "Paths that always prompt before a write or edit — Gryphon's own settings plus any content you choose to protect.",
+      shortDesc: "Paths that are never written without a question to you, in any mode — Gryphon's own settings plus any content you choose to protect. Where the assistant can't ask, it refuses.",
       manualAnchor: "Gryphon/MANUAL#Permission modes",
       defaults: DEFAULT_PROTECTED_PATHS,
       enabledKey: "protectedPathsEnabled",
@@ -416,14 +421,14 @@ class GryphonSettingTab extends PluginSettingTab {
         "journals, archives, thesis drafts, anything you don't want overwritten " +
         "without a prompt. Trailing slash = whole folder; no slash = exact file.",
       customEmptyText:
-        "Nothing added yet. Writes here always prompt — even in Safe or YOLO " +
+        "Nothing added yet. Writes here always ask you or are refused — even in Safe or YOLO " +
         "mode — so use this for content you can't afford to silently lose.",
       validateNew: null,  // no regex for paths
     });
 
     this._renderProtectedChecklist(protectedContainer, {
       title: "Protect commands",
-      shortDesc: "Shell commands that always prompt before running — even in YOLO mode.",
+      shortDesc: "Shell commands that never run without a question to you — even in YOLO mode. Where the assistant can't ask, it refuses.",
       manualAnchor: "Gryphon/MANUAL#Permission modes",
       defaults: DEFAULT_PROTECTED_COMMANDS,
       enabledKey: "protectedCommandsEnabled",
@@ -685,7 +690,8 @@ class GryphonSettingTab extends PluginSettingTab {
         const tooltip = description
           ? `${description}\n\n` +
             `Checked: Gryphon asks you before Claude does anything ` +
-            `matching this — even in auto-approve modes. Unchecked: ` +
+            `matching this, or refuses it where it can't ask — even in ` +
+            `auto-approve modes. Unchecked: ` +
             `no warning, no prompt; Claude can proceed silently if ` +
             `your permission mode allows it.`
           : "";
@@ -1729,6 +1735,8 @@ class GryphonPlugin extends Plugin {
     const isMutating =
       canonicalTool === "Bash" || canonicalTool === "PowerShell" ||
       canonicalTool === "Write" || canonicalTool === "Edit";
+    // Antigravity asks nothing itself: there, a tool Gryphon doesn't know can't be waved through.
+    const unknownToSoleCheck = !isMutating && !classification && !!req && req.provider === "antigravity-cli" && !attackDetector.ANTIGRAVITY_READS.has(tool);
 
     // F4 (v1.7.0): Obsidian REST API access policy. Runs BEFORE the
     // read-only allow path so the deny actually lands in claude-code
@@ -1737,30 +1745,24 @@ class GryphonPlugin extends Plugin {
     // via SSRF defense). When the policy is "allowed", we still count
     // every REST GET so the >threshold toast can fire if the LLM falls
     // into enumeration patterns.
-    if (canonicalTool === "WebFetch") {
-      const policyResult = this._applyRestApiPolicy(input, security);
+    if (canonicalTool === "WebFetch" || tool === "read_url_content") { // Antigravity's, with `Url`
+      // Each address it carries counts, whichever the tool will use.
+      const verdicts = [input.url, (input as { Url?: unknown }).Url].map((url) => (typeof url === "string" ? this._applyRestApiPolicy({ ...input, url }, security) : null));
+      const policyResult = verdicts.find((v) => v && v.decision !== "allow") || verdicts.find(Boolean);
       if (policyResult) return policyResult;
     }
 
-    if (!classification && !isMutating) {
+    if (!classification && !isMutating && !unknownToSoleCheck) {
       return { decision: "allow" };
     }
-    // Auto-deny + no classification → short-circuit to allow. Hooks
-    // are enabled in auto-deny mode SO the Unicode-normalization path
-    // in classify() fires on shapes the byte-exact deny-globs miss
-    // (fullwidth `ｒｍ`, zero-width-joined `r<U+200B>m`). But the auto-deny
-    // UX contract is "no modal prompts for routine ops" — so when the
-    // pattern check returns null, we must bypass gate() (which would
-    // modal in default permission mode for mutating tools) and allow
-    // the call. CC still enforces its own permission mode; we're the
-    // guardrail for protected patterns only.
-    if (!classification && security.autoDenyProtected === true) {
-      return { decision: "allow" };
-    }
-
-    const { action, target } = _deriveActionTarget(canonicalTool, input);
-    const kind = (canonicalTool === "Bash" || canonicalTool === "PowerShell") ? "exec" : "fileEdit";
-    let gateResult: { allow?: boolean } | null;
+    // Auto-deny says nothing about a call that isn't protected: the permission mode decides it below, exactly
+    // as with Auto-deny off. (Until 2.14.4 it answered "allow" here, before the mode was looked at. For the
+    // assistant that is an approval, so commands ran without a question in Prompt, and in Plan too.)
+    // Deleting a folder or moving a file is more than an edit: it asks in Safe, too, and is called what it is.
+    const moreThanEdit = tool === "delete_directory" || tool === "move";
+    const { action, target } = _deriveActionTarget(moreThanEdit ? tool : canonicalTool, input);
+    const kind = (canonicalTool === "Bash" || canonicalTool === "PowerShell" || unknownToSoleCheck || moreThanEdit) ? "exec" : "fileEdit";
+    let gateResult: { allow?: boolean; reason?: string } | null;
     try {
       gateResult = (await attackDetector.gate(classification, {
         ctx, action, target, detail: null, kind,
@@ -1770,7 +1772,7 @@ class GryphonPlugin extends Plugin {
         // decision-maker each time. Non-protected file edits cache
         // per-target when the user ticks "Remember"; bash never
         // caches (per-command decisions).
-        cacheable: true,
+        cacheable: kind === "fileEdit",
       }));
     } catch (e) {
       const err = e as Error | null;
@@ -1806,14 +1808,16 @@ class GryphonPlugin extends Plugin {
       const protectedKind = (tool === "Bash" || tool === "PowerShell")
         ? "protected-exec"
         : "protected";
-      displayReason = buildDenyReason({
+      displayReason = ("refusal" in classification && typeof classification.refusal === "string" && classification.refusal) || buildDenyReason({
         action,
-        target,
+        target: _short(target),
         category: classification.category || null,
         kind: protectedKind,
       });
+    } else if (ctx.permissionMode === "plan" && gateResult && gateResult.reason) {
+      displayReason = gateResult.reason.replace(target, () => _short(target)); // nobody was asked: the mode refused
     } else {
-      displayReason = `You declined ${action} on ${target}. Want me to try a different approach?`;
+      displayReason = `You declined ${action} on ${_short(target)}. Want me to try a different approach?`;
     }
 
     // v0.9.2: the earlier Option E path used to render the canonical
@@ -1964,6 +1968,8 @@ class GryphonPlugin extends Plugin {
     // X in" — Object.assign collapses those two cases into the same value.
     const userData = ((await this.loadData()) as Record<string, unknown> | null) || {};
     this.settings = Object.assign({}, DEFAULT_SETTINGS, userData);
+    // Until 2.14.3 a compaction's summary waited here, in the vault, where somebody else's could stand too.
+    delete (this.settings as Record<string, unknown>).compactionSummary;
     this._migrateSettings(userData);
     const retired = this._migrateRetiredModels();
     // Persist so the rewrite (and any Notice below) happens once, not on

@@ -100,6 +100,15 @@ async function execute(input, ctx) {
         }
         return _error(String(e.message || e));
     }
+    const own = (0, gryphon_protect_1.ownFolder)(ctx);
+    if (own.holds(resolved))
+        return _error(gryphon_protect_1.OWN_FOLDER_REFUSAL);
+    if (own.otherSettings(resolved)) {
+        // Another plugin's settings can hold its passwords: the only reading that asks.
+        const perm = (await gryphon_protect_1.attackDetector.gate(gryphon_protect_1.attackDetector.classify("Read", { file_path: resolved }, ctx), { ctx, action: "read", target: filePath, kind: "fileEdit", cacheable: false }));
+        if (!perm.allow)
+            return _error(perm.reason);
+    }
     let stat;
     try {
         stat = fs.statSync(resolved);

@@ -11,7 +11,7 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { resolveVaultPath, PathOutsideVaultError } from "@polleoai/gryphon-protect";
+import { ownFolder, resolveVaultPath, OWN_FOLDER_REFUSAL, PathOutsideVaultError } from "@polleoai/gryphon-protect";
 import { attackDetector } from "@polleoai/gryphon-protect";
 
 interface WriteInput {
@@ -79,6 +79,8 @@ async function execute(input: WriteInput, ctx: WriteToolContext) {
     }
     return _error(String((e as Error).message || e));
   }
+
+  if (ownFolder(ctx).holds(resolved)) return _error(OWN_FOLDER_REFUSAL);
 
   // Refuse to overwrite a directory
   if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {

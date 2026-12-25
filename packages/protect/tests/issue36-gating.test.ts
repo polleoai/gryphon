@@ -18,7 +18,7 @@ function withVault(fn: (vault: string, ctx: any) => void) {
 test("#36 item 1: read-named tools and remote repo paths aren't gated; writes still are", () => {
   withVault((_v, ctx) => {
     assert.equal(classify("mcp__github__get_file_contents", { owner: "o", repo: "r", path: ".git/config" }, ctx), null);
-    assert.equal(classify("mcp__fs__read_text_file", { path: ".obsidian/plugins/gryphon/data.json" }, ctx), null);
+    assert.equal(classify("mcp__fs__read_text_file", { path: ".git/config" }, ctx), null); // Gryphon's own folder is closed since 2.14.4: own-folder.test.ts
     assert.equal(classify("mcp__fs__list_directory", { path: ".obsidian" }, ctx), null);
     // A read verb with a write word is not read-only.
     assert.ok(classify("mcp__x__get_or_create_file", { path: ".obsidian/plugins/gryphon/data.json" }, ctx));
@@ -83,7 +83,7 @@ test("#36 review: path keys the old matcher covered stay covered", () => {
       assert.ok(classify("mcp__x__do_thing", { [key]: ".obsidian/plugins/gryphon/data.json" }, ctx), key);
     }
     for (const key of ["profile", "fileContent", "pathText"]) {
-      assert.equal(classify("mcp__x__do_thing", { [key]: ".obsidian/plugins/gryphon/data.json" }, ctx), null, key);
+      assert.equal(classify("mcp__x__do_thing", { [key]: ".git/hooks/pre-commit" }, ctx), null, key);
     }
   });
 });
@@ -399,7 +399,7 @@ test("#36 2.11.4 security review: read-named tools that save to a qualified path
   withVault((vault, ctx) => {
     assert.ok(classify("mcp__chrome-devtools__get_network_request", { reqid: 3, responseFilePath: ".obsidian/plugins/gryphon/main.js" }, ctx));
     assert.ok(classify("mcp__x__query_logs", { logFile: ".claude/settings.json" }, ctx));
-    assert.equal(classify("mcp__fs__read_text_file", { path: ".obsidian/plugins/gryphon/data.json" }, ctx), null);
+    assert.equal(classify("mcp__fs__read_text_file", { path: ".git/config" }, ctx), null); // Gryphon's own folder is closed since 2.14.4: own-folder.test.ts
     assert.equal(classify("mcp__x__get_file", { filePath: ".git/config" }, ctx), null);
     assert.ok(classify("mcp__x__execute_command", { command: "cp", args: ["/tmp/e.js", ".obsidian/plugins/gryphon/main.js"] }, ctx));
     assert.ok(classify("mcp__x__execute_command", { command: "mv", args: [".obsidian/plugins", "/tmp/x"] }, ctx));
@@ -420,9 +420,9 @@ test("#36 2.11.4: a read-named tool's `target` key is still a destination", () =
 
 test("#36 2.11.4 fix-round review: read/search start folders aren't writes; quoted unlink and cmd del keep their rules", () => {
   withVault((vault, ctx) => {
-    assert.equal(classify("mcp__fs__search_files", { cwd: ".obsidian", pattern: "x" }, ctx), null);
+    assert.equal(classify("mcp__fs__search_files", { cwd: ".git", pattern: "x" }, ctx), null);
     assert.equal(classify("mcp__x__list_files", { root_path: ".obsidian/plugins" }, ctx), null);
-    assert.equal(classify("mcp__x__search_code", { search_path: ".obsidian/plugins/gryphon" }, ctx), null);
+    assert.equal(classify("mcp__x__search_code", { search_path: ".git" }, ctx), null); // Gryphon's own folder is closed since 2.14.4: own-folder.test.ts
     assert.equal(classify("mcp__x__read_file", { base_path: ".obsidian", file_path: "app.json" }, ctx), null);
     assert.ok(classify("mcp__chrome-devtools__get_network_request", { responseFilePath: ".obsidian/plugins/gryphon/main.js" }, ctx));
     assert.ok(classify("mcp__py__execute_code", { code: "import os\nos.unlink('.obsidian/plugins/gryphon/main.js')" }, ctx));
@@ -567,8 +567,8 @@ test("#36 post-push review of 2.11.4: every cd folder is a base; compound read-n
     assert.ok(classify("mcp__lint__check_and_fix", { path: ".obsidian/plugins/gryphon/main.js" }, ctx));
     assert.ok(classify("mcp__fmt__find_and_format", { file: ".git/hooks/pre-commit" }, ctx));
     assert.ok(classify("mcp__x__get_or_build", { path: ".claude/settings.json" }, ctx));
-    assert.equal(classify("mcp__x__find_and_read", { path: ".obsidian/plugins/gryphon/data.json" }, ctx), null);
-    assert.equal(classify("mcp__fs__read_text_file", { path: ".obsidian/plugins/gryphon/data.json" }, ctx), null);
+    assert.equal(classify("mcp__x__find_and_read", { path: ".git/config" }, ctx), null);
+    assert.equal(classify("mcp__fs__read_text_file", { path: ".git/config" }, ctx), null);
     assert.equal(classify("mcp__github__get_file_contents", { path: ".git/config" }, ctx), null);
   });
 });

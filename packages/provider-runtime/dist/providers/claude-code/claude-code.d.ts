@@ -113,6 +113,8 @@ interface CcStreamEvent {
     /** Present on `result` events. */
     duration_ms: number;
 }
+/** @internal Tests only. */
+declare function _resetNoCheckFilesNote(): void;
 declare class ClaudeCodeProvider {
     claudePath: string;
     cwd: string;
@@ -233,4 +235,4 @@ declare class ClaudeCodeProvider {
     isAlive(): boolean;
     get costIsEstimate(): boolean;
 }
-export { ClaudeCodeProvider };
+export { ClaudeCodeProvider, _resetNoCheckFilesNote };

@@ -7,7 +7,7 @@
  *
  * @returns {Promise<{allow: boolean, reason: string}>}
  */
-declare function checkPermission({ ctx, action, target, detail, cacheable, kind, warning, category, categoryTitle, fixedInvariant, }: {
+declare function checkPermission({ ctx, action, target, detail, cacheable, kind, warning, category, categoryTitle, fixedInvariant, refusal, }: {
     ctx: Record<string, unknown>;
     action: string;
     target: string;
@@ -18,6 +18,8 @@ declare function checkPermission({ ctx, action, target, detail, cacheable, kind,
     category?: string | null;
     categoryTitle?: string | null;
     fixedInvariant?: boolean;
+    /** What a fixed refusal says, if it isn't about the security settings. */
+    refusal?: string | null;
 }): Promise<{
     allow: boolean;
     reason: string;

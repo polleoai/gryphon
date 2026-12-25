@@ -17,11 +17,14 @@ import * as Edit from "./edit";
 import * as WebFetch from "./web-fetch";
 import * as WebSearch from "./web-search";
 import * as Bash from "./bash";
+import { untrustedFraming } from "@polleoai/gryphon-protect";
 
 // tool_result-shaped value every tool's execute() resolves to.
 interface ToolResult {
   content: string | Array<{ type: string; text: string }>;
   isError?: boolean;
+  /** An error with words of a server in it. */
+  fromOutside?: boolean;
 }
 
 // Anthropic-shape tool schema ({ name, description, input_schema }).
@@ -102,7 +105,7 @@ async function executeTool(name: string, input: unknown, ctx: unknown): Promise<
   }
 
   try {
-    return await tool.execute(input || {}, ctx);
+    return _framed(name, input, await tool.execute(input || {}, ctx));
   } catch (e) {
     // Last-resort guard. A throwing tool would otherwise crash the loop.
     console.error(`[gryphon/sdk] Tool '${name}' threw:`, e);
@@ -114,6 +117,20 @@ async function executeTool(name: string, input: unknown, ctx: unknown): Promise<
       isError: true,
     };
   }
+}
+
+/**
+ * What a tool brought in, marked as data and not instructions. Here, and not in the loops: this is the only
+ * way to a tool's result, so no provider's loop can leave it out (until 2.14.4, OpenAI's and Google's did).
+ * An error is our own text and stays as it is, unless the tool says that it repeats something from outside.
+ */
+function _framed(name: string, input: unknown, result: ToolResult): ToolResult {
+  if (!result || (result.isError && !result.fromOutside) || !untrustedFraming.shouldFrame(name)) return result;
+  const framing = "\n\n" + untrustedFraming.buildFraming({ tool: name, sourceDetail: untrustedFraming.describeSource(name, input) });
+  return {
+    ...result,
+    content: Array.isArray(result.content) ? [...result.content, { type: "text", text: framing }] : result.content + framing,
+  };
 }
 
 /**

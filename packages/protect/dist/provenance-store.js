@@ -99,6 +99,7 @@ exports._normaliseKey = _normaliseKey;
 const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
 const crypto = __importStar(require("crypto"));
+const safe_read_1 = require("./safe-read");
 const STORE_VERSION = 1;
 exports.STORE_VERSION = STORE_VERSION;
 const FILENAME = "provenance.json";
@@ -175,13 +176,11 @@ class ProvenanceStore {
      */
     _reloadFromDisk() {
         this._loadError = null;
-        let raw;
-        try {
-            raw = fs.readFileSync(this._file, "utf8");
-        }
-        catch (e) {
-            if (e.code === "ENOENT") {
-                // Legitimate empty store — never written before.
+        // It names notes, web addresses and commands: never another vault's, through a link in this one (2.14.4).
+        const read = (0, safe_read_1.readOwnFile)(this._file);
+        if (read.why) {
+            if (read.why !== "error") {
+                // Legitimate empty store — never written before, or not this vault's.
                 this._data = { version: STORE_VERSION, paths: {} };
                 this._loaded = true;
                 return true;
@@ -191,7 +190,7 @@ class ProvenanceStore {
             // Mutations are blocked until the next successful load (see
             // _persist), so a transient FS issue can't silently destroy
             // months of accumulated tags.
-            this._loadError = e instanceof Error ? e : new Error(String(e));
+            this._loadError = read.error;
             this._loaded = true;
             try {
                 console.warn(`[gryphon/provenance] load failed (writes blocked until cleared): ${this._loadError.message}`);
@@ -200,7 +199,7 @@ class ProvenanceStore {
             return false;
         }
         try {
-            const parsed = JSON.parse(raw);
+            const parsed = JSON.parse(read.raw);
             if (parsed && typeof parsed === "object" && parsed.paths && typeof parsed.paths === "object") {
                 this._data = {
                     version: typeof parsed.version === "number" ? parsed.version : STORE_VERSION,

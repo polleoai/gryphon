@@ -143,6 +143,15 @@ async function execute(input, ctx) {
         }
         return _error(String(e.message || e));
     }
+    // Before looking inside: the answers below say whether a text is in the file.
+    const own = (0, gryphon_protect_1.ownFolder)(ctx);
+    if (own.holds(resolved))
+        return _error(gryphon_protect_1.OWN_FOLDER_REFUSAL);
+    if (own.otherSettings(resolved)) {
+        const asked = await gryphon_protect_2.attackDetector.gate(gryphon_protect_2.attackDetector.classify("Read", { file_path: resolved }, ctx), { ctx, action: "edit", target: filePath, kind: "fileEdit", cacheable: false });
+        if (!asked.allow)
+            return _error(asked.reason);
+    }
     let stat;
     try {
         stat = fs.statSync(resolved);

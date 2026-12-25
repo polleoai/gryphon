@@ -37,6 +37,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.CC_GLOBS_FOR_COMMAND_PATTERN = void 0;
 exports.buildDisallowedTools = buildDisallowedTools;
 exports.buildApprovalsStoreDenyGlobs = buildApprovalsStoreDenyGlobs;
+exports.buildOwnFolderDenyGlobs = buildOwnFolderDenyGlobs;
 exports._globsForPath = _globsForPath;
 exports._globsForCommand = _globsForCommand;
 exports._extractKeyword = _extractKeyword;
@@ -82,6 +83,7 @@ const constants_1 = require("./constants");
 const path_utils_1 = require("./path-utils");
 const mcp_approvals_1 = require("./mcp-approvals");
 const os = __importStar(require("os"));
+const path = __importStar(require("path"));
 // Default Obsidian config-folder name. Held as a const (not an inline literal)
 // so the deny-glob below reads as the intentional pattern it is — this is a
 // shell-redirect denylist matched against command strings, not Vault path
@@ -513,6 +515,21 @@ function buildApprovalsStoreDenyGlobs() {
             out.push(`Bash(*${cfg}/${g}*)`);
     for (const f of forms)
         out.push(`Write(${f}/**)`, `Edit(${f}/**)`);
+    return out;
+}
+/**
+ * Gryphon's own folder, closed for every tool of Claude Code that reads files (2.14.4). Claude Code applies a rule for
+ * Read to its searches as well, which a check of single calls can't do; notebooks fall under Edit. The short form starts at the vault, where
+ * Claude Code runs; the long one only if the path holds no character that means something in a rule.
+ */
+function buildOwnFolderDenyGlobs(vaultRoot, ownDir) {
+    const slashes = (p) => p.replace(/\\/g, "/");
+    const rel = slashes(path.relative(vaultRoot, ownDir)), abs = slashes(ownDir).replace(/^([A-Za-z]):/, (_m, d) => `/${d.toLowerCase()}`);
+    const out = [], close = (p) => out.push(`Read(${p}/**)`, `Edit(${p}/**)`);
+    if (rel && !rel.startsWith("..") && !path.isAbsolute(rel))
+        close(`./${rel}`);
+    if (!/[()[\]{}*?!\\]/.test(abs))
+        close(`/${abs}`);
     return out;
 }
 /**

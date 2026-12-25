@@ -4,6 +4,24 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.checkPermission = checkPermission;
 exports.setActiveProviderKindResolver = setActiveProviderKindResolver;
 exports.setPermissionModalUi = setPermissionModalUi;
+/**
+ * Permission gating for write-side tools.
+ *
+ * The active permission mode (read from ctx.permissionMode) decides
+ * whether a write/edit/bash invocation proceeds, prompts the user, or
+ * is refused outright.
+ *
+ * Modes (mirror Claude Code's):
+ *   "default"            → prompt the user (modal); cache decision
+ *                          per-file for the session if "remember" ticked
+ *   "acceptEdits"        → auto-accept silently
+ *   "bypassPermissions"  → auto-accept silently (YOLO)
+ *   "plan"               → refuse; tell the model to propose only
+ *
+ * Returning a refusal as a tool error (not a thrown exception) is
+ * intentional — it tells the model what happened and lets it adapt.
+ */
+const mcp_approvals_1 = require("./mcp-approvals");
 const deny_copy_1 = require("./deny-copy");
 const security_settings_store_1 = require("./security-settings-store");
 // Obsidian's Modal + Setting are resolved lazily inside _showPermissionModal
@@ -32,7 +50,7 @@ function _ensureSessionCache(plugin) {
  *
  * @returns {Promise<{allow: boolean, reason: string}>}
  */
-async function checkPermission({ ctx, action, target, detail, cacheable = true, kind = "fileEdit", warning = null, category = null, categoryTitle = null, fixedInvariant = false, }) {
+async function checkPermission({ ctx, action, target, detail, cacheable = true, kind = "fileEdit", warning = null, category = null, categoryTitle = null, fixedInvariant = false, refusal = null, }) {
     const mode = ctx.permissionMode || "default";
     // Issue #29: the spawn's security snapshot (ctx.security), else the
     // caller's own settings — see securityInputsOf.
@@ -46,6 +64,8 @@ async function checkPermission({ ctx, action, target, detail, cacheable = true, 
     // protection is in force, so a tool call must never be able to change
     // them — the legitimate path is Gryphon's UI on a user click.
     if (fixedInvariant) {
+        if (refusal)
+            return { allow: false, reason: refusal };
         return {
             allow: false,
             reason: `Refused: ${action} on ${target} would change Gryphon's own security ` +
@@ -219,11 +239,18 @@ async function checkPermission({ ctx, action, target, detail, cacheable = true, 
 // elided — they can still inspect the raw tool-use block in the chat log.
 const MAX_MODAL_TARGET_CHARS = 8 * 1024;
 const MAX_MODAL_DETAIL_CHARS = 100 * 1024;
-function _clip(text, max) {
-    if (typeof text !== "string" || text.length <= max)
+/**
+ * What the user reads before deciding: line breaks and tabs stay, characters that hide or reorder text are written out, and
+ * a very long text keeps its start and its end, since the end is where the real command can stand.
+ */
+function _shown(text, max) {
+    if (typeof text !== "string")
         return text;
-    const elided = text.length - max;
-    return text.slice(0, max) + `\n\n[truncated — ${elided} additional chars hidden; see full tool-use block in the chat log]`;
+    const safe = (t) => t.split(/\r?\n/).map((line) => line.split("\t").map(mcp_approvals_1.displaySafe).join("\t")).join("\n");
+    if (text.length <= max)
+        return safe(text);
+    const half = Math.floor(max / 2);
+    return `${safe(text.slice(0, half))}\n\n[… ${text.length - 2 * half} characters left out here …]\n\n${safe(text.slice(-half))}`;
 }
 /**
  * How to find the active provider kind, registered by provider-runtime's
@@ -282,8 +309,8 @@ function _showPermissionModal({ app, action, target, detail, showRememberToggle 
         modal.titleEl.setText(isProtected
             ? (categoryTitle || `⚠ Gryphon: confirm protected ${action}`)
             : `Gryphon: confirm ${action}`);
-        const safeTarget = _clip(target, MAX_MODAL_TARGET_CHARS);
-        const safeDetail = detail ? _clip(detail, MAX_MODAL_DETAIL_CHARS) : detail;
+        const safeTarget = _shown(target, MAX_MODAL_TARGET_CHARS);
+        const safeDetail = detail ? _shown(detail, MAX_MODAL_DETAIL_CHARS) : detail;
         if (isProtected) {
             // Plain-language body — the `warning` string is the descriptive
             // `userRisk` copy from constants.js (what the asset is / why it's

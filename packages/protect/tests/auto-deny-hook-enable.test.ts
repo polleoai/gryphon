@@ -88,20 +88,5 @@ test("claude-code module source no longer gates enableHooks on !autoDenyProtecte
   );
 });
 
-test("_handleClassifyRequest short-circuits to allow for non-classified calls in auto-deny mode", () => {
-  const fs = require("fs");
-  const src = fs.readFileSync(
-    require.resolve("../../plugin/src/plugin.js"),
-    "utf8",
-  );
-  // Concrete check: there must be a short-circuit in
-  // _handleClassifyRequest that returns allow when classification is
-  // null AND autoDenyProtected is true. Without this, every non-
-  // matching Bash call in auto-deny mode would fall through to gate()
-  // and modal-prompt in default permission mode — regressing the
-  // "no prompts for routine ops" contract of auto-deny.
-  assert.ok(
-    /!classification\s*&&\s*security\.autoDenyProtected\s*===\s*true/.test(src),
-    "plugin.js must short-circuit to allow when auto-deny is ON and no classification match",
-  );
-});
+// What an unprotected call gets with Auto-deny on: auto-deny-keeps-mode.test.ts. (A test here used to pin the
+// opposite, "allow" whatever the permission mode, by looking for that line in the source.)

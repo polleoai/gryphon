@@ -90,6 +90,9 @@ async function execute(input, ctx) {
         }
         return _error(String(e.message || e));
     }
+    const own = (0, gryphon_protect_1.ownFolder)(ctx);
+    if (own.holds(searchRoot))
+        return _error(gryphon_protect_1.OWN_FOLDER_REFUSAL);
     let regex;
     try {
         regex = _globToRegex(pattern);
@@ -117,6 +120,8 @@ async function execute(input, ctx) {
             if (entry.isDirectory() && _isIgnoredDir(entry.name))
                 continue;
             const full = path.join(dir, entry.name);
+            if (entry.isDirectory() && own.leavesOut(full, true))
+                continue;
             const rel = path.relative(ctx.vaultRoot, full);
             if (entry.isFile() && regex.test(rel)) {
                 matches.push(full);

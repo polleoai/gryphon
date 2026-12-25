@@ -18,6 +18,7 @@
  * intentional — it tells the model what happened and lets it adapt.
  */
 
+import { displaySafe } from "./mcp-approvals";
 import type { App } from "obsidian";
 import { buildDenyReason } from "./deny-copy";
 
@@ -60,6 +61,7 @@ async function checkPermission({
   category = null,
   categoryTitle = null,
   fixedInvariant = false,
+  refusal = null,
 }: {
   ctx: Record<string, unknown>;
   action: string;
@@ -71,6 +73,8 @@ async function checkPermission({
   category?: string | null;
   categoryTitle?: string | null;
   fixedInvariant?: boolean;
+  /** What a fixed refusal says, if it isn't about the security settings. */
+  refusal?: string | null;
 }) {
   const mode = ctx.permissionMode || "default";
   // Issue #29: the spawn's security snapshot (ctx.security), else the
@@ -86,6 +90,7 @@ async function checkPermission({
   // protection is in force, so a tool call must never be able to change
   // them — the legitimate path is Gryphon's UI on a user click.
   if (fixedInvariant) {
+    if (refusal) return { allow: false, reason: refusal };
     return {
       allow: false,
       reason:
@@ -271,10 +276,16 @@ async function checkPermission({
 const MAX_MODAL_TARGET_CHARS = 8 * 1024;
 const MAX_MODAL_DETAIL_CHARS = 100 * 1024;
 
-function _clip(text: string | null | undefined, max: number): string | null | undefined {
-  if (typeof text !== "string" || text.length <= max) return text;
-  const elided = text.length - max;
-  return text.slice(0, max) + `\n\n[truncated — ${elided} additional chars hidden; see full tool-use block in the chat log]`;
+/**
+ * What the user reads before deciding: line breaks and tabs stay, characters that hide or reorder text are written out, and
+ * a very long text keeps its start and its end, since the end is where the real command can stand.
+ */
+function _shown(text: string | null | undefined, max: number): string | null | undefined {
+  if (typeof text !== "string") return text;
+  const safe = (t: string) => t.split(/\r?\n/).map((line) => line.split("\t").map(displaySafe).join("\t")).join("\n");
+  if (text.length <= max) return safe(text);
+  const half = Math.floor(max / 2);
+  return `${safe(text.slice(0, half))}\n\n[… ${text.length - 2 * half} characters left out here …]\n\n${safe(text.slice(-half))}`;
 }
 
 /**
@@ -370,8 +381,8 @@ function _showPermissionModal({
         : `Gryphon: confirm ${action}`
     );
 
-    const safeTarget = _clip(target, MAX_MODAL_TARGET_CHARS);
-    const safeDetail = detail ? _clip(detail, MAX_MODAL_DETAIL_CHARS) : detail;
+    const safeTarget = _shown(target, MAX_MODAL_TARGET_CHARS);
+    const safeDetail = detail ? _shown(detail, MAX_MODAL_DETAIL_CHARS) : detail;
 
     if (isProtected) {
       // Plain-language body — the `warning` string is the descriptive

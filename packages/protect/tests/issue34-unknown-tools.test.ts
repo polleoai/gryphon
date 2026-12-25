@@ -29,7 +29,7 @@ test("#34: ordinary unknown tools and big MCP payloads are not prompted", () => 
     assert.equal(classify("mcp__web__fetch", { url: "https://example.com/.git/config" }, ctx), null);
     const blocks = Array.from({ length: 5000 }, (_: unknown, i: number) => ({ type: "paragraph", text: `line ${i}` }));
     assert.equal(classify("mcp__notion__append_blocks", { page_id: "x", blocks }, ctx), null);
-    assert.equal(classify("Read", { file_path: `${vault}/.obsidian/plugins/gryphon/data.json` }, ctx), null);
+    assert.equal(classify("Read", { file_path: `${vault}/.obsidian/app.json` }, ctx), null); // not data.json: own-folder.test.ts
   });
 });
 

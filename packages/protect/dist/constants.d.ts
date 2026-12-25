@@ -4,6 +4,7 @@ declare const DEFAULT_PROTECTED_COMMANDS: ProtectedCommand[];
 declare const PACKAGE_INSTALL_COMMAND_PATTERNS: string[];
 declare const PROTECTED_CATEGORIES: {
     "modifies-gryphon": string;
+    "reads-keys": string;
     "modifies-editor": string;
     "runs-arbitrary-code": string;
     "escalates-privileges": string;

@@ -57,7 +57,6 @@ declare const DEFAULT_SETTINGS: {
     fallbackProviderPreference: string;
     fallbackModel: string;
     braveSearchApiKey: string;
-    compactionSummary: any;
     maxReadFileSizeMb: number;
     protectedPathsEnabled: boolean;
     protectedCommandsEnabled: boolean;

@@ -46,6 +46,7 @@ import { hookCommandLine } from "../../shell-quote";
 const DEFAULT_HOOK_TIMEOUTS = {
   PreToolUse: 300,       // user may read the modal for a while before deciding
   PostToolUse: 10,       // automated, regex scan + IPC round-trip
+  PostToolUseFailure: 10, // the same script, for a call that failed
   SessionStart: 10,      // IPC ping + fail-closed check
   SessionEnd: 5,         // cleanup ping
   UserPromptSubmit: 10,  // regex scan
@@ -64,22 +65,16 @@ interface HookSettingsParams {
 const HOOK_FILES: Record<string, string> = {
   PreToolUse: "pretool.js",
   PostToolUse: "posttool.js",
+  PostToolUseFailure: "posttool.js",
   SessionStart: "session-start.js",
   SessionEnd: "session-end.js",
   UserPromptSubmit: "user-prompt.js",
   Notification: "notification.js",
 };
 
-// PostToolUse fires for (a) tools whose output might contain
-// attacker-authored text (so we can frame it) and (b) tools that
-// produce vault files we need to tag in the provenance store.
-// Write is in (b): its tool_response is just a confirmation string
-// (no framing — posttool.js skips the framing branch for Write), but
-// the hook MUST fire so provenance_add can run when the session is
-// currently untrustedContentActive. Edit is intentionally omitted —
-// edits are user-intended modifications of existing files, not fresh
-// content arriving from an untrusted source.
-const POSTTOOL_MATCHER = "WebFetch|WebSearch|Bash|Read|Glob|Grep|Write";
+// Every tool: posttool.js decides which results it marks as text from outside, and which written files it
+// tags. A list of names here was a second opinion that missed PowerShell, Monitor and every MCP tool (2.14.4).
+const POSTTOOL_MATCHER = "";
 
 /**
  * Build the settings JSON object. The caller is responsible for
@@ -170,6 +165,7 @@ function buildHookSettings(params: HookSettingsParams) {
     hooks: {
       PreToolUse: [makeEntry("PreToolUse", "")],
       PostToolUse: [makeEntry("PostToolUse", POSTTOOL_MATCHER)],
+      PostToolUseFailure: [makeEntry("PostToolUseFailure", POSTTOOL_MATCHER)],
       SessionStart: [makeEntry("SessionStart", "")],
       SessionEnd: [makeEntry("SessionEnd", "")],
       UserPromptSubmit: [makeEntry("UserPromptSubmit", "")],

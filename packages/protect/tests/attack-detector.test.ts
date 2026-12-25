@@ -99,9 +99,9 @@ test("Write with disabled default pattern returns null (user turned it off)", ()
   try {
     const result = attackDetector.classify(
       "Write",
-      { file_path: ".obsidian/plugins/gryphon/data.json", content: "x" },
+      { file_path: ".obsidian/app.json", content: "x" },
       makeCtx(vault, {
-        protectedPathsDisabled: [".obsidian/plugins/gryphon/"],
+        protectedPathsDisabled: [".obsidian/app.json"],
       }),
     );
     assert.equal(result, null,
@@ -284,7 +284,7 @@ test("Write to protected path returns null when protectedPathsEnabled=false", ()
   try {
     const result = attackDetector.classify(
       "Write",
-      { file_path: ".obsidian/plugins/gryphon/data.json", content: "x" },
+      { file_path: ".obsidian/app.json", content: "x" },
       makeCtx(vault, { protectedPathsEnabled: false }),
     );
     assert.equal(result, null);
@@ -296,7 +296,7 @@ test("Master toggles are independent — disabling paths doesn't affect commands
   try {
     const pathResult = attackDetector.classify(
       "Write",
-      { file_path: ".obsidian/plugins/gryphon/data.json", content: "x" },
+      { file_path: ".obsidian/app.json", content: "x" },
       makeCtx(vault, { protectedPathsEnabled: false, protectedCommandsEnabled: true }),
     );
     assert.equal(pathResult, null, "paths disabled → null");

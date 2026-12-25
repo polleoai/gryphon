@@ -7,6 +7,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.warningButton = warningButton;
 exports.noticeWithElement = noticeWithElement;
+exports.vaultStorage = vaultStorage;
 const obsidian_1 = require("obsidian");
 /**
  * Style a button the way ButtonComponent.setWarning() does, without the
@@ -32,4 +33,15 @@ function noticeWithElement(message, duration) {
     fragment.appendChild(text);
     const notice = new obsidian_1.Notice(fragment, duration);
     return { notice, el: text.parentElement };
+}
+/**
+ * Obsidian's storage for one vault on this computer, outside the vault's folder. It came with 1.8.7: before that,
+ * load() finds nothing and save() does nothing.
+ */
+function vaultStorage(app) {
+    return {
+        load: (key) => ((0, obsidian_1.requireApiVersion)("1.8.7") && typeof app.loadLocalStorage === "function" ? app.loadLocalStorage(key) : null),
+        save: (key, value) => { if ((0, obsidian_1.requireApiVersion)("1.8.7") && typeof app.saveLocalStorage === "function")
+            app.saveLocalStorage(key, value); },
+    };
 }

@@ -22,10 +22,9 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { MessageStream } from "@anthropic-ai/sdk/lib/MessageStream";
 import { getToolSchemas, executeTool, refuseUnofferedTool } from "./tools/tool-registry";
-import { untrustedFraming, GRYPHON_SDK_COMPOUND_REQUEST_RULE } from "@polleoai/gryphon-protect";
+import { GRYPHON_SDK_COMPOUND_REQUEST_RULE } from "@polleoai/gryphon-protect";
 import { BudgetExceededError } from "../../budget-error";
 import { isKnownCost, usageKnown } from "../../budget-guard";
-const { shouldFrame, buildFraming } = untrustedFraming;
 
 // Token counts the loop aggregates (subset of Anthropic.Usage).
 interface ToolLoopUsage {
@@ -58,14 +57,6 @@ interface ToolLoopCallbacks {
   onTool?: (name: string) => void;
   onError?: (text: string) => void;
   onStream?: (stream: AnthropicMessageStream) => void;
-}
-
-// Inputs of the tools whose output gets untrusted-content framing.
-interface FramedToolInput {
-  url?: string;
-  query?: string;
-  file_path?: string;
-  command?: string;
 }
 
 type ToolResultContent = string | Array<{ type: string; text: string }>;
@@ -403,47 +394,11 @@ async function runToolLoop({ client, model, history, ctx, callbacks }: {
 
       if (callbacks.onTool) callbacks.onTool(block.name);
       const result = await executeTool(block.name, block.input, ctx);
-      
-      // Apply framing for tools that should be framed (WebFetch, WebSearch, etc.)
-      let framedContent: ToolResultContent = result.content;
-      if (!result.isError && shouldFrame(block.name)) {
-        // Extract source detail for the framing
-        const blockInput = block.input as FramedToolInput | null | undefined;
-        let sourceDetail: string | undefined;
-        if (block.name === "WebFetch" && blockInput?.url) {
-          sourceDetail = blockInput.url;
-        } else if (block.name === "WebSearch" && blockInput?.query) {
-          sourceDetail = blockInput.query;
-        } else if (block.name === "Read" && blockInput?.file_path) {
-          sourceDetail = blockInput.file_path;
-        } else if (block.name === "Bash" && blockInput?.command) {
-          sourceDetail = blockInput.command;
-        }
-        
-        // Build the framing text
-        const framing = buildFraming({
-          tool: block.name,
-          sourceDetail,
-          injectionHits: [] // Tool-loop doesn't scan for injections; that's done in PostToolUse hook
-        });
-        
-        // Combine the original content with the framing
-        // The content could be a string or an array of content blocks
-        if (typeof result.content === "string") {
-          framedContent = result.content + "\n\n" + framing;
-        } else if (Array.isArray(result.content)) {
-          // Add framing as an additional text block
-          framedContent = [
-            ...result.content,
-            { type: "text", text: "\n\n" + framing }
-          ];
-        }
-      }
-      
+
       toolResults.push({
         type: "tool_result",
         tool_use_id: block.id,
-        content: framedContent,
+        content: result.content,
         is_error: !!result.isError,
       });
     }

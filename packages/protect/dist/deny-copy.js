@@ -102,6 +102,10 @@ function settingsPathForKind(kind) {
  * @returns {string}
  */
 function buildDenyReason({ action, target, category, kind }) {
+    if (category === "reads-keys") {
+        return `Not opened: \`${String(target)}\` is the settings file of another plugin, and such files can hold passwords. ` +
+            "The assistant gets it only if the user says yes when asked. With Auto-deny on, nobody is asked.";
+    }
     const description = describeOperation(action, target);
     const categoryLabel = category
         ? ` (${String(category).replace(/-/g, " ")})`

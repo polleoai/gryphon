@@ -71,25 +71,17 @@ test("PreToolUse matches all tools (empty matcher)", () => {
   assert.equal(out.hooks.PreToolUse[0].matcher, "");
 });
 
-test("PostToolUse matcher covers content-producing AND provenance-relevant tools", () => {
+test("PostToolUse and PostToolUseFailure run for every tool: the script decides, not a second list of names", () => {
   const out = buildHookSettings({
     pluginDir: EXAMPLE_PLUGIN_DIR,
     socketPath: EXAMPLE_SOCKET,
   });
-  const matcher = out.hooks.PostToolUse[0].matcher;
-  assert.equal(matcher, POSTTOOL_MATCHER);
-  // v0.6.0-final: Edit is excluded — edits are user-intended changes
-  // to existing files, not arriving untrusted content.
-  assert.ok(!matcher.includes("Edit"), `PostToolUse should NOT include Edit: ${matcher}`);
-  // Write MUST be included so provenance_add can run when a WebFetch
-  // session is currently untrustedContentActive (bug found during
-  // Stage-8 QA: without Write in the matcher, the Write branch of
-  // posttool.js is dead code and no tags ever persist).
-  // Framing is still skipped for Write inside posttool.js (shouldFrame
-  // returns false) — the hook runs only for its provenance side effect.
-  assert.ok(matcher.includes("Write"), `PostToolUse MUST include Write: ${matcher}`);
-  for (const tool of ["WebFetch", "WebSearch", "Bash", "Read", "Glob", "Grep"]) {
-    assert.ok(matcher.includes(tool), `PostToolUse matcher should include ${tool}`);
+  // A list here missed PowerShell, Monitor and every MCP tool until 2.14.4, and once Write, whose tags
+  // then never persisted. Which results are marked is tested in protect/tests/tool-output-framing.test.ts.
+  assert.equal(POSTTOOL_MATCHER, "");
+  for (const event of ["PostToolUse", "PostToolUseFailure"]) {
+    assert.equal(out.hooks[event].length, 1);
+    assert.equal(out.hooks[event][0].matcher, "", event);
   }
 });
 

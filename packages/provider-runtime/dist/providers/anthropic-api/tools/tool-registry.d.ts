@@ -14,6 +14,8 @@ interface ToolResult {
         text: string;
     }>;
     isError?: boolean;
+    /** An error with words of a server in it. */
+    fromOutside?: boolean;
 }
 interface ToolSchema {
     name: string;

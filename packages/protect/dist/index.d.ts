@@ -26,6 +26,9 @@ export declare const buildDenyReason: typeof denyCopy.buildDenyReason;
 export declare const PermissionIPCServer: typeof permissionIpcServer.PermissionIPCServer;
 export declare const defaultSocketPath: typeof permissionIpcServer.defaultSocketPath;
 export declare const ProvenanceStore: typeof provenanceStore.ProvenanceStore;
+export { readOwnFile } from "./safe-read";
+export { ownFolder, ownFolders, plainWindowsName, OWN_FOLDER_REFUSAL } from "./own-folder";
+export declare const buildOwnFolderDenyGlobs: typeof ccDisallowTranslator.buildOwnFolderDenyGlobs;
 export declare const sweepGryphonOrphans: typeof tmpfileSweeper.sweepGryphonOrphans;
 export declare const buildDisallowedTools: typeof ccDisallowTranslator.buildDisallowedTools;
 export declare const buildApprovalsStoreDenyGlobs: typeof ccDisallowTranslator.buildApprovalsStoreDenyGlobs;
@@ -52,7 +55,7 @@ export declare const approvalsStoreVerdict: typeof mcpApprovals.approvalsStoreVe
 export { patchTargets };
 export declare const codexTrustOnlyOverlay: typeof buildTrustOnlyOverlay;
 export declare const ensureStoreGuardScript: typeof storeGuard.ensureStoreGuardScript;
-export { checkScriptsProblem, checkScriptsState, trustedCheckScripts } from "./check-scripts";
+export { checkScriptsProblem, checkScriptsState, checkScriptsWereHere, trustedCheckScripts } from "./check-scripts";
 export declare const snapshotSecurityStore: typeof securitySettings.snapshotSecurityStore;
 export declare const checkSecurityStoreTamper: typeof securitySettings.checkSecurityStoreTamper;
 export declare const onSecurityStoreTamper: typeof securitySettings.onSecurityStoreTamper;
@@ -60,6 +63,7 @@ export declare const DEFAULT_PROTECTED_PATHS: import("./types").ProtectedPath[];
 export declare const DEFAULT_PROTECTED_COMMANDS: import("./types").ProtectedCommand[];
 export declare const PROTECTED_CATEGORIES: {
     "modifies-gryphon": string;
+    "reads-keys": string;
     "modifies-editor": string;
     "runs-arbitrary-code": string;
     "escalates-privileges": string;

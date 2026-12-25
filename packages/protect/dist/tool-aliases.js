@@ -1,7 +1,7 @@
 "use strict";
 // TypeScript module marker.
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_CD_DIRS = exports.TOOL_ALIASES = void 0;
+exports.MAX_CD_DIRS = exports.TOOL_ALIASES = exports.ANTIGRAVITY_READS = void 0;
 exports.patchTargets = patchTargets;
 exports.patchTargetsInfo = patchTargetsInfo;
 exports.shellCdDirs = shellCdDirs;
@@ -19,6 +19,7 @@ const TOOL_ALIASES = Object.freeze({
     // Shell / command execution
     "Bash": "Bash",
     "PowerShell": "PowerShell",
+    "Monitor": "Bash", // Claude Code — runs a shell command and reports its output
     "run_shell_command": "Bash", // Gemini CLI / Gemini SDK
     "shell": "Bash", // Gemini variants seen in older builds
     "bash": "Bash", // ditto
@@ -45,6 +46,8 @@ const TOOL_ALIASES = Object.freeze({
     // in hooks/common/dialects.ts — an alias renames a tool, not its args, and
     // BOTH are required for a tool to actually be gated.
     "write_to_file": "Write", // {TargetFile, CodeContent} — captured live
+    "multi_replace_file_content": "Edit", // several places in one file (1.6.4)
+    "create_file": "Write",
     "replace_file_content": "Edit", // {TargetFile, ReplacementContent} — captured live
     "apply_patch": "Edit", // Codex — {command: "*** Begin Patch …"}; targets via patchTargets (R43-3)
     "propose_code": "Edit",
@@ -200,3 +203,14 @@ function shellCdDirs(command) {
     }
     return out;
 }
+/**
+ * Antigravity's tools that only read, or only talk to the user. Gryphon starts it with its own questions switched
+ * off, so Gryphon's answer is the only one there: a name that isn't on this list, a new one included, follows the
+ * permission mode like a command (2.14.4). For the other assistants an unknown name is still allowed.
+ */
+const ANTIGRAVITY_READS = new Set([
+    "view_file", "view_file_outline", "view_code_item", "view_content_chunk", "list_dir", "list_directory", "grep_search",
+    "find_by_name", "codebase_search", "search_web", "read_url_content", "command_status", "read_resource", "list_resources",
+    "ask_question", "ask_permission", "notify_user", "task_boundary", "finish",
+]);
+exports.ANTIGRAVITY_READS = ANTIGRAVITY_READS;

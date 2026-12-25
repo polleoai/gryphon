@@ -4,6 +4,73 @@ All notable changes to the Gryphon Obsidian plugin are documented here. Format f
 
 > **Project history:** This plugin was originally developed as **Hermes** through pre-1.0 milestones and was briefly published under that name at v1.0.0. It was renamed to **Gryphon** in 2026-04 to avoid confusion with the unrelated Hermes agentic system. The Gryphon v1.0.0 release is the same code as the Hermes v1.0.0 release with a name change. CHANGELOG entries below referencing "Hermes" reflect what the project was called at the time of those releases.
 
+## [2.14.4] — 2026-12-25
+
+**A security update for everyone who keeps an API key in Gryphon's settings,** and for installs that have Gryphon's check files. (An install from Obsidian's directory doesn't have these files.)
+
+### Security
+
+- **The assistant could read the API keys that you saved in Gryphon.**
+  - Problem: the keys lie in Gryphon's folder in your vault, and the assistant could open that folder without asking you. A text the assistant reads, such as a web page or a note from somebody else, could have told it to send the keys to a web address.
+  - Now: in chats with an API key, Gryphon's folder is closed to the assistant's file tools. Only a command could still read it, and Gryphon asks you before a command, except in YOLO.
+  - With a program as the assistant (Claude Code, Codex, Antigravity, Gemini CLI) or with MCP servers, the protection is better but not complete: an ordinary search by Claude Code can still bring the key up, and in an install from Obsidian's directory nobody asks you first. **If you use one of these, keep no API key in Gryphon.** Gemini CLI needs a Google key: give it as the environment variable `GOOGLE_API_KEY`.
+  - In chats with an API key and Protected Mode on, Gryphon also asks before the assistant reads another plugin's settings file, since passwords can be in there.
+  - Affected: every install up to 2.14.3 with a key saved in Gryphon.
+  - Copies aren't protected: if a sync program, a backup or the trash has left a copy of Obsidian's settings folder or of Gryphon's folder in your vault, delete it, and replace the keys that are in it.
+  - What to do: update. If the assistant worked with texts from people you don't know, replace the keys. The security warning on Gryphon's GitHub page has the details.
+- **Auto-deny approved commands it should only have left alone.**
+  - Problem: with Auto-deny and Protected Mode on, Gryphon's check approved every command and edit that matched no protected pattern. Claude Code ran them without asking in Prompt and Safe, Antigravity in Plan, too. Protected operations were still refused.
+  - Now: Auto-deny only refuses protected operations. Your permission mode decides about all other commands and file edits.
+  - Affected: Gryphon built from its source, up to 2.14.3; and installs from one of the old zip files (1.1.4, 1.5.2, 1.6.0, 1.6.1), also if updated since, up to 2.14.2. The security warning on Gryphon's GitHub page has the details.
+- **Claude Code could run a command without asking through its Monitor tool.**
+  - Problem: Gryphon's check didn't know this tool, which watches a running command, and approved it in every mode.
+  - Now: it is treated like any other command.
+  - Affected: the same installs, with Auto-deny on or off.
+- **The window that asks about a command showed only its first 77 characters, and "Remember" covered every command that starts the same.**
+  - Now: the window shows the whole command, line by line, and only file edits can be remembered. A command of more than 8,192 characters is cut in the middle, and the window says so.
+  - Affected: Claude Code and Antigravity in the same installs. Chats with an API key always showed the whole command.
+- **Text from outside is marked as data in more places.**
+  - Problem: only chats with an Anthropic key, and some tools in Claude Code and Codex, told the assistant that web pages, files and command output are not instructions.
+  - Now: chats with an OpenAI or Google key do, too. In Claude Code and Codex, so do MCP tools, PowerShell and commands that fail.
+- **A vault's settings could name a chat of another project. Gryphon showed it as this vault's, and could send it to the assistant.** Somebody had to know the name of that chat's file.
+  - Now: only a real session name of Claude Code is accepted, and only in this vault's own folder.
+- **A vault from somebody else could be prepared so that Gryphon took the chat file of another vault of yours for this vault's own, or its record of files from outside.** Somebody had to know where that vault is.
+  - Problem: Gryphon showed the other vault's chat, sent it to the assistant with an API key, and saved a copy of the chat or the record in the vault from somebody else. The record holds names of notes, web addresses and commands.
+  - Now: Gryphon checks both files before it reads them, and says so if it leaves out a chat. That doesn't cover everything a vault from somebody else can bring: open vaults only from people you trust.
+- A broken session name in a vault's settings kept the chat from loading. It is ignored now.
+
+### Fixed
+
+- **After `/compact`, the assistant forgot the chat.**
+  - Problem: the chat said that the new session has the summary, but only Claude Code got it. With an Anthropic key this also happened by itself, whenever a long chat was compacted automatically.
+  - Now: every assistant gets the summary. You see it in the chat.
+- **With an API key, the assistant forgot the chat after a stop, an error, or a change of model or provider.**
+  - Now: it gets the chat again, from the last `/new` or compaction on: the last 100 messages, or more with a model that can hold more. What failed or what you stopped is left out.
+  - If you change to another provider with an API key, the chat goes to that provider, too. `/new` starts without it.
+- **A compaction that failed or was stopped emptied the chat.**
+  - Now: the chat stays as it is. If a message of yours had been too long for the chat, it goes back into the input box.
+- **Installs from Obsidian's directory were told that files are missing.**
+  - Problem: Claude Code started with "helper files not found … until this is fixed", though nothing was broken.
+  - Now: one note says what is so: this install can't ask you, and Claude Code refuses protected operations instead, by a simpler list that a disguised command can get past.
+
+### Changed
+
+- With Auto-deny on, Prompt asks about ordinary commands and edits, Safe about commands, and Plan refuses both. For work without questions, choose YOLO: protected operations are still refused there. Auto-deny can be on without your choice: if you had switched off "Interactive CLI protection" in an early version, or if somebody else made the vault.
+- In Antigravity, a tool that Gryphon doesn't know follows your permission mode, too.
+- After a tool of an MCP server was used, files that Claude Code writes are remembered as written after text from outside.
+- Our release workflow builds exactly the tagged version, and checks that twice.
+- Three of our tests could have sent a stop signal to an unrelated program that happened to have a certain process number. They can't any more.
+
+### Known gaps
+
+- In the window that asks about an ordinary command or edit, Enter means Allow, from the first moment on. In the window for protected ones Enter means Deny, but Cmd+Enter or Ctrl+Enter allows there, too. If a window opens while you type, stop and read it first.
+- In Claude Code and Codex with Gryphon's check files, tools that Gryphon doesn't know, MCP tools included, are allowed in every mode, Plan included, unless they touch something protected.
+- Reading files and opening web pages is hardly ever asked about: with an API key inside your vault (no web pages in Plan), in Claude Code with check files and in Antigravity anywhere on your computer. So a steered assistant could still send something from your files to a web address. Keep no passwords or keys in your vault.
+- No marking of outside text: Codex's own web search, Antigravity, and Claude Code or Codex with Protected Mode off or in an install from Obsidian's directory.
+- With an Anthropic key, a chat that is already too long for the model is summed up from its newest part only, in the worst case the last 8 messages. The whole chat is kept in a file named `chat-history.json.bak-compact-…` in Gryphon's folder.
+- Open vaults only from people you trust. A vault from somebody else brings its own Gryphon chat with it. With an API key, the assistant gets that chat as if you had written it, and an opened chat shows only its newest 30 messages at first. Use `/new` before your first message in such a vault.
+- The gaps listed for 2.14.3 remain, among them: a vault's settings choose which company gets your messages.
+
 ## [2.14.3] — 2026-12-24
 
 **A security update. If you ever open vaults that other people made, please install it before you use an AI assistant in one of them.** Vaults get shared: as a template, as a zip file, through a synced folder. Besides notes, such a folder can hold hidden settings that tell other programs what to start. If somebody had prepared a vault that way, your first message to Codex, Claude Code or Antigravity could start a program that came with it, without a question. This version stops the ways described below, and the security warning on Gryphon's GitHub page tells the whole story.

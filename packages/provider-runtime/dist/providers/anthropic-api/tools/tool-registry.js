@@ -55,6 +55,7 @@ const Edit = __importStar(require("./edit"));
 const WebFetch = __importStar(require("./web-fetch"));
 const WebSearch = __importStar(require("./web-search"));
 const Bash = __importStar(require("./bash"));
+const gryphon_protect_1 = require("@polleoai/gryphon-protect");
 // Tool sets, grouped by phase. Each phase gates additional capabilities
 // in the tool-loop so we can experiment with subsets if needed.
 const READ_ONLY_TOOLS = [Read, Glob, Grep];
@@ -110,7 +111,7 @@ async function executeTool(name, input, ctx) {
         };
     }
     try {
-        return await tool.execute(input || {}, ctx);
+        return _framed(name, input, await tool.execute(input || {}, ctx));
     }
     catch (e) {
         // Last-resort guard. A throwing tool would otherwise crash the loop.
@@ -123,6 +124,20 @@ async function executeTool(name, input, ctx) {
             isError: true,
         };
     }
+}
+/**
+ * What a tool brought in, marked as data and not instructions. Here, and not in the loops: this is the only
+ * way to a tool's result, so no provider's loop can leave it out (until 2.14.4, OpenAI's and Google's did).
+ * An error is our own text and stays as it is, unless the tool says that it repeats something from outside.
+ */
+function _framed(name, input, result) {
+    if (!result || (result.isError && !result.fromOutside) || !gryphon_protect_1.untrustedFraming.shouldFrame(name))
+        return result;
+    const framing = "\n\n" + gryphon_protect_1.untrustedFraming.buildFraming({ tool: name, sourceDetail: gryphon_protect_1.untrustedFraming.describeSource(name, input) });
+    return {
+        ...result,
+        content: Array.isArray(result.content) ? [...result.content, { type: "text", text: framing }] : result.content + framing,
+    };
 }
 /**
  * Issue #48: the result for a tool_use whose name wasn't offered in THIS

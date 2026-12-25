@@ -7,7 +7,8 @@ const { createPassiveSession } = require("../src/passive/index");
 // Fake child: records stdin writes, lets the test emit stdout lines.
 function makeFakeChild() {
   const child: any = new EventEmitter();
-  child.pid = 4242;
+  // A made-up pid: above every system's highest one, so the real process.kill finds nobody (4242 could be a running group).
+  child.pid = 1073741824;
   child.exitCode = null;
   child.signalCode = null;
   child.stdin = { write: (s: string) => { child._writes.push(s); return true; }, end() {} };

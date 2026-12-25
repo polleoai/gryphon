@@ -35,6 +35,7 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.readRegularFile = readRegularFile;
+exports.readOwnFile = readOwnFile;
 exports.clearNonFile = clearNonFile;
 /**
  * Issue #32 (re-review of 0fd38d0): read a Gryphon store file — the
@@ -56,6 +57,7 @@ exports.clearNonFile = clearNonFile;
  * Node builtins only: this module is bundled into the store-guard hook.
  */
 const fs = __importStar(require("fs"));
+const path = __importStar(require("path"));
 // EISDIR at open: Windows refuses to open a directory (POSIX opens it and
 // fstat says so below).
 const ABSENT_CODES = new Set(["ENOENT", "ENOTDIR", "ELOOP", "EISDIR"]);
@@ -92,6 +94,55 @@ function readRegularFile(file, opts = {}) {
             fs.closeSync(fd);
         }
         catch { /* already closed */ }
+    }
+}
+/**
+ * Read a file of Gryphon's own in the vault's folder, only if it lies there itself. A vault from somebody else can
+ * bring a link in its place, to the same file of another vault of the user's (2.14.4). Judged by the file that was
+ * opened: with O_NOFOLLOW the system refuses a link; Windows has no such flag, so there the opened file has to be
+ * the plain file that lies at the path. The look before keeps a link to a server from being followed at all.
+ */
+function readOwnFile(file, nofollow = fs.constants.O_NOFOLLOW || 0) {
+    for (let left = 3;; left--) {
+        let fd = -1;
+        try {
+            const at = fs.lstatSync(file);
+            if (at.isSymbolicLink())
+                return { raw: null, why: "link" };
+            if (!at.isFile())
+                throw new Error(`${path.basename(file)} is not a file`);
+            fd = fs.openSync(file, fs.constants.O_RDONLY | nofollow | (fs.constants.O_NONBLOCK || 0));
+            const opened = fs.fstatSync(fd, { bigint: true });
+            if (!opened.isFile())
+                throw new Error(`${path.basename(file)} is not a file`);
+            if (!nofollow) {
+                const there = fs.lstatSync(file, { bigint: true });
+                // Some network drives give no steady file number: there size and times have to agree.
+                const same = there.ino === opened.ino || (there.size === opened.size && there.mtimeNs === opened.mtimeNs && there.birthtimeNs === opened.birthtimeNs);
+                if (!there.isFile() || !same) {
+                    if (left > 1)
+                        continue; // a save in another window puts a new file there, too
+                    throw new Error(`${path.basename(file)} kept changing while it was read`);
+                }
+            }
+            return { raw: fs.readFileSync(fd, "utf8") };
+        }
+        catch (e) {
+            const code = e.code;
+            if (code === "ENOENT" || code === "ENOTDIR")
+                return { raw: null, why: "missing" };
+            if (code === "ELOOP")
+                return { raw: null, why: "link" };
+            return { raw: null, why: "error", error: e instanceof Error ? e : new Error(String(e)) };
+        }
+        finally {
+            if (fd >= 0) {
+                try {
+                    fs.closeSync(fd);
+                }
+                catch { /* already closed */ }
+            }
+        }
     }
 }
 /**

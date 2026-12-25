@@ -130,7 +130,8 @@ function findImports(text: string): string[] {
   return out;
 }
 
-function buildMemoryAppendix(files: string[]): MemoryAppendix {
+/** `closed`: files that never go into an assistant's text, whoever imports them (Gryphon's own folder, with its keys). */
+function buildMemoryAppendix(files: string[], closed: (file: string) => boolean = () => false): MemoryAppendix {
   const parts: string[] = [];
   const missing: string[] = [];
   const warnings: string[] = [];
@@ -139,6 +140,11 @@ function buildMemoryAppendix(files: string[]): MemoryAppendix {
   const include = (real: string, root: string, depth: number) => {
     if (seen.has(real)) return;
     seen.add(real);
+    // A rules file the app itself names (depth 0) may lie there; the settings and the chats may not come in even so.
+    if (closed(real) && (depth > 0 || /\.json/i.test(real))) {
+      warnings.push(`skipped memory file ${real}: it lies in Gryphon's own folder or is a plugin's settings file`);
+      return;
+    }
     let body: string;
     try {
       const size = fs.statSync(real).size;
