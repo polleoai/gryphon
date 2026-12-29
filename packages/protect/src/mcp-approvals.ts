@@ -41,6 +41,8 @@ import * as path from "path";
 import * as crypto from "crypto";
 import { TOOL_ALIASES, patchTargetsInfo, shellCdDirs } from "./tool-aliases";
 import { fileIdCached, isWithinIds } from "./path-identity";
+import { openablePath, withoutTail } from "./path-length";
+import { fileAddress, newSeen, pathsInAddress, placesOf, readableAddress, UNCLEAR, type Seen } from "./path-follow";
 import { readRegularFile, clearNonFile } from "./safe-read";
 import { fileURLToPath } from "url";
 
@@ -517,7 +519,7 @@ function reader(opts: { file?: string } = {}) {
 // ── guardrail helpers (used by the attack detector) ───────────────────
 
 function _norm(p: string): string {
-  return p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return withoutTail(p.replace(/\\/g, "/"), "/").toLowerCase();
 }
 
 /** realpath of the deepest existing ancestor + the not-yet-existing tail. */
@@ -592,6 +594,7 @@ function _spend(ctx: GuardCtx): void {
 function _isStorePath(absPath: string, ctx: GuardCtx): boolean {
   if (typeof absPath !== "string" || !absPath) return false;
   _spend(ctx);
+  if (absPath === UNCLEAR) throw new TooLargeToInspect("a path that leads where Gryphon can't follow it");
   // R2-1: three spellings — as given, `..` collapsed lexically (what the
   // writing tool does), and resolved on disk (what the kernel does when a
   // symlink precedes the `..`).
@@ -716,14 +719,23 @@ function _argStrings(input: Record<string, unknown>, maxDepth: number, maxString
  * are converted; any other `scheme:` value is still resolved as a path
  * (harmless for a real URL, and `ab:/../../…` is a relative path to a tool).
  */
-function _resolveArgPaths(value: string, bases: string[]): string[] {
-  if (/^file:/i.test(value)) {
+function _resolveArgPaths(value: string, bases: string[], seen: Seen = newSeen()): string[] {
+  const written = [value]; // always as it stands, too: a program that knows no addresses takes `file:` for a folder
+  const address = fileAddress(value);
+  if (address !== null) {
     // Lazy, as before: only `file:` arguments need the url module.
-    try { return [fileURLToPath(value)]; } catch { return []; }
+    // Other programs are less strict about an address than Node is, so what is written there counts in any case.
+    written.push(...pathsInAddress(address));
+    try { written.push(fileURLToPath(address)); } catch { /* as written */ }
   }
-  if (/^~(?=$|[\\/])/.test(value)) return [path.join(os.homedir(), value.slice(1))];
-  if (path.isAbsolute(value)) return [value];
-  return bases.map((b) => path.resolve(b, value));
+  return [...new Set(written.flatMap((v) => {
+    if (/^~(?=$|[\\/])/.test(v)) return placesOf(os.homedir() + v.slice(1), seen);
+    if (path.isAbsolute(v)) return placesOf(v, seen);
+    // On paper first, then as the disk has it: `link/..` isn't where it seems to be.
+    // Windows: `C:x` is `x` in the folder that drive stands in.
+    const rest = process.platform === "win32" ? v.replace(/^[A-Za-z]:/, "") : v, own = rest === v ? null : openablePath(v);
+    return bases.flatMap((b) => { const [p, ...ways] = placesOf(b + path.sep + rest, seen); return [path.resolve(p), ...ways, ...(own ? [path.resolve(b, own)] : [])]; });
+  }))];
 }
 
 // Normalize command strings before regex matching. NFKC collapses
@@ -744,11 +756,15 @@ function _fileToolVerdict(input: Record<string, unknown>, cwd: string | null, op
     walked = _argStrings(input, WALK_HARD_DEPTH, WALK_HARD_STRINGS);
     if (walked.truncated) return `Arguments:       too large to inspect`;
   }
-  const rootBases = cwd ? [cwd] : [];
+  const rootBases = cwd ? [cwd] : [], seen = newSeen();
   const baseSet = new Set(rootBases);
+  // An address that can't be read for certain: another program may open anything with it.
+  for (const [key, value] of walked.pairs) if (PATH_ARG_RE.test(key) || BASE_ARG_RE.test(key)) {
+    for (const v of Array.isArray(value) ? value : [value]) { const address = fileAddress(v); if (address !== null && !readableAddress(address)) return `Target path:     ${v}`; }
+  }
   for (const [key, value] of walked.pairs) {
     if (!BASE_ARG_RE.test(key)) continue;
-    for (const v of Array.isArray(value) ? value : [value]) for (const b of _resolveArgPaths(v, rootBases)) baseSet.add(b);
+    for (const v of Array.isArray(value) ? value : [value]) for (const b of _resolveArgPaths(v, rootBases, seen)) baseSet.add(b);
   }
   if (baseSet.size > MAX_BASES) return `Arguments:       too many directories to inspect`;
   const bases = [...baseSet];
@@ -757,7 +773,8 @@ function _fileToolVerdict(input: Record<string, unknown>, cwd: string | null, op
     if (PATH_ARG_RE.test(key)) {
       for (const v of Array.isArray(value) ? value : [value]) {
         try {
-          if (_resolveArgPaths(v, bases).some((abs) => _isStorePath(abs, ctx))) return `Target path:     ${v}`;
+          // Some programs drop the spaces around a path.
+          if ([...new Set([v, v.trim()])].some((x) => x && _resolveArgPaths(x, bases, seen).some((abs) => _isStorePath(abs, ctx)))) return `Target path:     ${v}`;
         } catch (e) {
           if (e instanceof TooLargeToInspect) return `Arguments:       ${e.message}`;
           throw e;

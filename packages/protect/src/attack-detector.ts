@@ -42,6 +42,7 @@ import {
 import { ANTIGRAVITY_READS, TOOL_ALIASES, patchTargetsInfo, shellCdDirs, MAX_CD_DIRS } from "./tool-aliases";
 import { rebaseOntoRoot } from "./path-identity";
 import { ownFolder, OWN_FOLDER_REFUSAL } from "./own-folder";
+import { fileAddress, newSeen, readableAddress } from "./path-follow";
 
 import { securityInputsOf } from "./security-settings-store";
 
@@ -303,17 +304,18 @@ function _ownFolderVerdict(tool: string, canonical: string, input: Record<string
   if (!named.length) return null;
   const searches = _searches(tool, canonical), own = ownFolder(ctx), reads = canonical === "Read" || searches || _readOnlyToolName(tool);
   // Where relative paths can start: the vault, the assistant's folder, and every folder the call names under another key.
-  const starts = [vaultRoot, ...(hookCwd ? [hookCwd] : [])], folders = new Map<string, Set<string>>(); // folder → the keys it stands under
+  const seen = newSeen(), starts = [vaultRoot, ...(hookCwd ? [hookCwd] : [])], folders = new Map<string, Set<string>>(); // folder → the keys it stands under
   for (const { key, v } of named) {
     if (_outOfTime()) return tooMany();
-    const at = _resolveArgPaths(v, [vaultRoot]);
-    if ((/^file:/i.test(v) && !at.length) || _otherProcess(v)) return refused(v); // an address that can't be read as a path: what the tool would open can't be known here
+    const at = _resolveArgPaths(v, [vaultRoot], seen);
+    const address = fileAddress(v);
+    if ((address !== null && !readableAddress(address)) || _otherProcess(address ?? v)) return refused(v); // an address that can't be read as a path: what the tool would open can't be known here
     for (const p of at) { try { if (BASE_ARG_RE.test(key) || fs.statSync(p).isDirectory()) folders.set(p, (folders.get(p) || new Set()).add(key)); } catch { /* not a folder */ } }
   }
   const paths = new Map<string, boolean>(); // path → named as a place
   for (const { key, v, place } of named) {
     const from = [...starts, ...[...folders].filter(([, keys]) => keys.size > 1 || !keys.has(key)).map(([p]) => p)];
-    for (const p of _resolveArgPaths(v, from)) paths.set(p, place || paths.get(p) === true);
+    for (const p of _resolveArgPaths(v, from, seen)) paths.set(p, place || paths.get(p) === true);
     if (paths.size > 16 * MAX_UNKNOWN_TOOL_PATHS) return tooMany();
   }
   let asks: Verdict | null = null;
@@ -332,10 +334,25 @@ function _ownFolderVerdict(tool: string, canonical: string, input: Record<string
 }
 
 /**
- * `/proc/self/cwd` is another folder for the tool than for this check. Looked for as the path is written, since a later
- * `..` starts from the folder behind it; a relative path gets there only through `..`.
+ * `/proc/self/cwd` is another folder for the tool than for this check, and so are `root`, `fd` and `task` there. The
+ * parts are followed one by one, since a later `..` starts from the folder behind such a name. A relative path gets to
+ * `/proc` only by going up past where it starts; a folder of notes that is called `proc` is an ordinary folder. Links on
+ * the way are followed in path-follow.ts. Where a path with `..` starts isn't always known here (an address, a link, the
+ * tool's own folder), so in such a one the bare name is enough, as in 2.14.4.
  */
-const _otherProcess = (p: string) => (/^\s*\//.test(p) || p.includes("..")) && /(?:^|\/)proc\/[^/]+\/(?:cwd|root|fd|task)(?:\/|$)/.test(p.replace(/\/(?:\.?\/)+/g, "/")) || /^\/proc\/[^/]+\/(?:cwd|root|fd|task)(?:\/|$)/.test(path.posix.normalize(p));
+function _otherProcess(written: string): boolean {
+  const p = written.trimStart(), parts = p.split("/");
+  if (parts.includes("..") && /(?:^|\/)proc\/[^/]+\/(?:cwd|root|fd|task)(?:\/|$)/.test(p.replace(/\/(?:\.?\/)+/g, "/"))) return true;
+  let top = p.startsWith("/");
+  const at: string[] = [];
+  for (const part of parts) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") { if (!at.length) top = true; at.pop(); continue; }
+    at.push(part);
+    if (top && at.length === 3 && at[0] === "proc" && /^(?:cwd|root|fd|task)$/.test(part)) return true;
+  }
+  return false;
+}
 
 /** Texts among a tool's arguments that could be a path under a key of any name; content, queries and commands aren't. */
 const TEXT_KEYS = new Set(["query", "q", "pattern", "regex", "prompt", "command", "cmd", "title", "script", "code", "message", "instructions"]);
@@ -346,12 +363,14 @@ function _shortTexts(input: unknown): Array<{ key: string; v: string }> {
   const walk = (key: string, raw: unknown, depth: number) => {
     if (depth > 64 || out.length > MAX_UNKNOWN_TOOL_PATHS || _leavesOut(key)) return;
     if (typeof raw === "string") {
-      const v = raw.trim();
-      if (!/[\\/.]/.test(v) || v.length > 65536 || v.includes("\n") || _words(key).some((w) => TEXT_KEYS.has(w) || CONTENT_WORDS.has(w))) return;
-      // A long list is data, a table's rows: there only what names a plugin's folder, its settings, or an address counts.
-      let plain = v;
-      try { plain = decodeURIComponent(v); } catch { /* as it is */ }
-      if ((out.length < 256 && v.length <= 1024) || /plugins|data\.json|^file:|^\/+(?:\.\/+)*proc\//i.test(plain)) out.push({ key, v });
+      const address = fileAddress(raw), plainText = raw.trim();
+      for (const v of address !== null && address !== plainText ? [address, plainText] : [plainText]) {
+        if (!/[\\/.]/.test(v) || v.length > 65536 || v.includes("\n") || _words(key).some((w) => TEXT_KEYS.has(w) || CONTENT_WORDS.has(w))) continue;
+        // A long list is data, a table's rows: there only what names a plugin's folder, its settings, or an address counts.
+        let plain = v;
+        try { plain = decodeURIComponent(v); } catch { /* as it is */ }
+        if ((out.length < 256 && v.length <= 1024) || /plugins|data\.json|^file:|^\/+(?:\.\/+)*proc\//i.test(plain)) out.push({ key, v });
+      }
       return;
     }
     if (Array.isArray(raw)) { for (const x of raw) walk(key, x, depth + 1); return; }

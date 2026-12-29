@@ -1,3 +1,4 @@
+import { type Seen } from "./path-follow";
 declare function isApprovableName(name: unknown): boolean;
 interface ApprovalEntry {
     sha256: string;
@@ -108,7 +109,7 @@ declare function _argStrings(input: Record<string, unknown>, maxDepth: number, m
  * are converted; any other `scheme:` value is still resolved as a path
  * (harmless for a real URL, and `ab:/../../…` is a relative path to a tool).
  */
-declare function _resolveArgPaths(value: string, bases: string[]): string[];
+declare function _resolveArgPaths(value: string, bases: string[], seen?: Seen): string[];
 declare function normalizeForMatch(s: unknown): string;
 /**
  * Issue #30: the approvals-store rule as one pure function. `classify` and

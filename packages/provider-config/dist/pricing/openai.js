@@ -182,7 +182,10 @@ function computeCost(usage, modelId) {
  * shape the chat-view consumes from anthropic-api: `[{ id, label }]`.
  */
 function getModelDropdownOptions() {
-    return registry.dropdownFor("openai").map((o) => ({
+    return _dropdownOptions(false);
+}
+function _dropdownOptions(includeApiHidden) {
+    return registry.dropdownFor("openai", { includeApiHidden }).map((o) => ({
         id: o.id,
         label: o.desc ? `${o.label} · ${o.desc}` : o.label,
     }));
@@ -194,17 +197,18 @@ function getModelDropdownOptions() {
  * supported set and the rationale.
  */
 function getCodexCliModelDropdownOptions() {
-    return getModelDropdownOptions().filter((opt) => CODEX_CLI_SUPPORTED_MODELS.has(opt.id));
+    return _dropdownOptions(true).filter((opt) => CODEX_CLI_SUPPORTED_MODELS.has(opt.id));
 }
-// gpt-5.6-terra, not the API default gpt-6.1-sol: ChatGPT-account Codex
-// rejects every GPT-6 id on older clients (see registry.ts OpenAI header).
-const CODEX_CLI_DEFAULT_MODEL = "gpt-5.6-terra";
+// gpt-5.6-luna, not the API default gpt-6.1-sol: with a ChatGPT sign-in Codex
+// refuses every GPT-6 id on older clients, and gpt-5.6-terra since late
+// 12-2026 (see registry.ts OpenAI header).
+const CODEX_CLI_DEFAULT_MODEL = "gpt-5.6-luna";
 exports.CODEX_CLI_DEFAULT_MODEL = CODEX_CLI_DEFAULT_MODEL;
 /**
  * Codex-CLI-specific resolver — like `coerceToVendorModel` but further
  * restricts to the ChatGPT-account-supported subset. Cross-vendor stale
  * ids (`sonnet`, `gemini-2.5-flash`), API-only ids (`gpt-5-mini`,
- * `gpt-4o`), and unknowns all fall through to `gpt-5.6-terra` rather
+ * `gpt-4o`), and unknowns all fall through to the Codex default rather
  * than reaching codex's spawn arg and getting a 400 at request time.
  */
 function coerceToCodexCliModel(alias) {

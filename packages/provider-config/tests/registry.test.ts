@@ -81,8 +81,9 @@ test("legacyAliasMigrationFor('anthropic') returns the old-alias map", () => {
 
 test("codexCliSupported subset of OpenAI models", () => {
   const set = registry.codexCliSupportedModels();
-  // Codex 0.145's catalog (`codex debug models`, 2026-11-16) lists only these.
-  assert.deepEqual([...set].sort(), ["gpt-5.6-luna", "gpt-5.6-terra"]);
+  // Codex 0.145's catalog with a ChatGPT sign-in (`codex debug models`, 2026-12-29) lists only this one.
+  assert.deepEqual([...set].sort(), ["gpt-5.6-luna"]);
+  assert.equal(set.has("gpt-5.6-terra"), false, "gpt-5.6-terra: refused by OpenAI's server for ChatGPT sign-ins since late 12-2026");
   assert.equal(set.has("gpt-5.5"), false, "gpt-5.5 left Codex's catalog");
   assert.equal(set.has("gpt-5"), false, "gpt-5 NOT in Codex CLI ChatGPT-auth whitelist");
   assert.equal(set.has("gpt-4o"), false);
@@ -239,7 +240,7 @@ test("retiredModelSuccessor leaves current and unknown ids alone", () => {
 
 test("Codex ChatGPT-auth set keeps only ids verified on every probed client", () => {
   const set = registry.codexCliSupportedModels();
-  assert.ok(set.has("gpt-5.6-terra"), "Codex default must be supported");
+  assert.ok(set.has("gpt-5.6-luna"), "Codex default must be supported");
   // gpt-6-luna worked on codex 0.160.1 but was rejected on 0.145.0, and
   // Gryphon cannot see the client version — it must not be offered.
   assert.equal(set.has("gpt-6-luna"), false);

@@ -1343,3 +1343,48 @@
   padding: 0;
   border: none;
 }
+
+/* Answers are drawn by Gryphon (answer-view.ts), so these parts have styles of their own. */
+.gryphon-text pre {
+  position: relative;
+}
+.gryphon-text .gryphon-copy-code {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  height: auto;
+  padding: 2px 6px;
+  font-size: 11px;
+  opacity: 0;
+}
+.gryphon-text pre:hover .gryphon-copy-code,
+.gryphon-text .gryphon-copy-code:focus-visible {
+  opacity: 1;
+}
+.gryphon-text .gryphon-math-block {
+  display: block;
+  overflow-x: auto;
+}
+.gryphon-text .task-list-item {
+  list-style: none;
+}
+.gryphon-coloured .comment { color: var(--code-comment); }
+.gryphon-coloured .keyword,
+.gryphon-coloured .atrule { color: var(--code-keyword); }
+.gryphon-coloured .string,
+.gryphon-coloured .attr-value,
+.gryphon-coloured .url { color: var(--code-string); }
+.gryphon-coloured .number,
+.gryphon-coloured .boolean,
+.gryphon-coloured .constant { color: var(--code-value); }
+.gryphon-coloured .function { color: var(--code-function); }
+.gryphon-coloured .property,
+.gryphon-coloured .attr-name { color: var(--code-property); }
+.gryphon-coloured .tag,
+.gryphon-coloured .selector { color: var(--code-tag); }
+.gryphon-coloured .operator { color: var(--code-operator); }
+.gryphon-coloured .punctuation { color: var(--code-punctuation); }
+/* Text in front of a link can't turn the direction of its words. */
+.gryphon-text a {
+  unicode-bidi: isolate;
+}

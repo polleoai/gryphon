@@ -189,7 +189,7 @@ function buildMemoryAppendix(files, closed = () => false) {
             return;
         seen.add(real);
         // A rules file the app itself names (depth 0) may lie there; the settings and the chats may not come in even so.
-        if (closed(real) && (depth > 0 || /\.json/i.test(real))) {
+        if (closed(real) && (depth > 0 || /\.json/i.test(path.basename(real)))) {
             warnings.push(`skipped memory file ${real}: it lies in Gryphon's own folder or is a plugin's settings file`);
             return;
         }

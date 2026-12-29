@@ -172,9 +172,9 @@ test("end-to-end happy-path event sequence resolves _handleClose with computed c
   assert.equal(resolved.text, "OK");
   assert.equal(resolved.sessionId, "codex-cli-abc-123");
   assert.equal(resolved.contextTokens, 1000);
-  // gpt-5.6-terra (Codex default): $2/M input, $12/M output
-  // (1000/1e6) * 2.00 + (50/1e6) * 12.00 = 0.002 + 0.0006 = 0.0026
-  assert.ok(Math.abs(resolved.cost - 0.0026) < 1e-9, `cost=${resolved.cost}`);
+  // A saved gpt-5.6-terra runs on Codex's default, gpt-5.6-luna, and is priced as that: $0.20/M input, $1.20/M output
+  // (1000/1e6) * 0.20 + (50/1e6) * 1.20 = 0.0002 + 0.00006 = 0.00026
+  assert.ok(Math.abs(resolved.cost - 0.00026) < 1e-9, `cost=${resolved.cost}`);
   assert.equal(captured.done, resolved);
 });
 
@@ -216,7 +216,7 @@ test("partial line stays in buffer until newline arrives", () => {
 test("_buildArgs constructs fresh-session args without resume (mode → sandbox is 1-for-1)", () => {
   // Use a Codex-CLI-supported model id (gpt-5.6-luna) — Codex with
   // ChatGPT-account auth rejects ids outside its catalog at request time.
-  // Codex 0.145's catalog: gpt-5.6-terra / gpt-5.6-luna.
+  // Codex 0.145's catalog: gpt-5.6-luna.
   // See pricing/openai.ts CODEX_CLI_SUPPORTED_MODELS.
   const p = new CodexProvider("/bin/codex", "/tmp/vault", {
     model: "gpt-5.6-luna",
@@ -238,7 +238,7 @@ test("_buildArgs coerces unsupported ChatGPT-auth model id (gpt-5-mini) to defau
   // Defensive: a stale persisted id that worked for openai-api but not
   // for codex-cli's ChatGPT-account auth must NOT reach codex's spawn.
   // Otherwise codex 400s "model not supported." Coerced to the safe
-  // default (gpt-5.6-terra).
+  // default (gpt-5.6-luna).
   const p = new CodexProvider("/bin/codex", "/tmp/vault", {
     model: "gpt-5-mini",
     permissionMode: "default",
@@ -246,7 +246,7 @@ test("_buildArgs coerces unsupported ChatGPT-auth model id (gpt-5-mini) to defau
   const args = p._buildArgs("hello");
   const idx = args.indexOf("-m");
   assert.notEqual(idx, -1, "-m must be present");
-  assert.equal(args[idx + 1], "gpt-5.6-terra",
+  assert.equal(args[idx + 1], "gpt-5.6-luna",
     "unsupported model coerced to CODEX_CLI_DEFAULT_MODEL");
 });
 

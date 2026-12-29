@@ -53,6 +53,7 @@
 // take effect. Never add `module.exports` here (see no-mixed-module-syntax).
 import * as fs from "fs";
 import { isWithinByIdentity } from "./path-identity";
+import { withoutTail } from "./path-length";
 import { readRegularFile, clearNonFile } from "./safe-read";
 import * as path from "path";
 import * as os from "os";
@@ -1204,7 +1205,7 @@ function _configuredPath(value: unknown): string {
 }
 
 function _norm(p: string): string {
-  return p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return withoutTail(p.replace(/\\/g, "/"), "/").toLowerCase();
 }
 
 /** `p` is `root` or inside it. Case-insensitive: a false positive refuses, never allows. */

@@ -115,6 +115,8 @@ const readJson = (p: string) => JSON.parse(fs.readFileSync(p, "utf8"));
 test.after(() => { for (const s of spawns) s.proc.emit("close", 0); });
 
 /** Gryphon's own folder, closed for reading in every mode (2.14.4): the API keys lie there. */
+/** Copies of the folder deeper in the vault, under each name the plugin has (2.14.5): the files with keys and chats. */
+const copyRules = (...names: string[]) => names.flatMap((n) => ["data", "chat-history"].flatMap((f) => [`Read(./**/plugins/${n}/${f}*.json*)`, `Edit(./**/plugins/${n}/${f}*.json*)`]));
 const ownRules = (vault: string) => ["./.obsidian/plugins/gryphon", `/${vault}/.obsidian/plugins/gryphon`].flatMap((p) => [`Read(${p}/**)`, `Edit(${p}/**)`]);
 test("2.14.4: Claude Code can't read Gryphon's own folder, with the check files, without them, or with Protected Mode off", () => {
   const vault = makeVault(), own = path.join(vault, ".obsidian", "plugins", "gryphon"); fs.mkdirSync(own, { recursive: true });
@@ -123,7 +125,7 @@ test("2.14.4: Claude Code can't read Gryphon's own folder, with the check files,
   const withCheck = launch(vault, { plugin: running }), s = readJson(valuesOf(withCheck.args, "--settings")[0]);
   assert.ok(s.hooks, "precondition: the check is there");
   // Under its real path, too, where the way to the vault is a link: the temporary folder itself is one on many Macs.
-  const both = (v: string) => [...new Set([...ownRules(v), ...ownRules(fs.realpathSync(v))])];
+  const both = (v: string) => [...new Set([...ownRules(v), ...ownRules(fs.realpathSync(v)), ...copyRules("gryphon")])];
   assert.deepEqual(s.permissions.deny, both(vault));
   const linked = path.join(makeVault(), "way"); fs.symlinkSync(vault, linked, "junction");
   const viaLink = readJson(valuesOf(launch(linked, { plugin: { ...running, absolutePluginDir: () => path.join(linked, ".obsidian", "plugins", "gryphon") } }).args, "--settings")[0]).permissions.deny as string[];
@@ -195,7 +197,7 @@ test("#25/#27 inheritUserConfig + mcpServers:'inherit' (every vault server appro
   ]);
   assert.deepEqual(readJson(mcpFile), { mcpServers: { kbhost: KBHOST_SERVER } });
   const { buildApprovalsStoreDenyGlobs } = require("@polleoai/gryphon-protect");
-  assert.deepEqual(readJson(settingsFile), { permissions: { deny: [...buildApprovalsStoreDenyGlobs(), ...ownRules(vault)] } });
+  assert.deepEqual(readJson(settingsFile), { permissions: { deny: [...buildApprovalsStoreDenyGlobs(), ...ownRules(vault), ...copyRules("gryphon")] } });
 });
 
 test("#25 explicit settingSources wins; [] emits an empty source list", () => {
@@ -247,7 +249,7 @@ test("#25 Protected on: settings file carries every hook event with autoMemoryEn
   assert.deepEqual(Object.keys(s.hooks).sort(), Object.keys(HOOK_FILES).sort());
   assert.equal(s.autoMemoryEnabled, false);
   // A rule there refuses before Gryphon's check could ask, so beside the hooks stands only what is never asked about.
-  assert.deepEqual(s.permissions, { deny: [...ownRules(vault), ...[...new Set([dir, fs.realpathSync(dir)])].flatMap((d) => [`Read(/${d}/**)`, `Edit(/${d}/**)`])] });
+  assert.deepEqual(s.permissions, { deny: [...ownRules(vault), ...[...new Set([dir, fs.realpathSync(dir)])].flatMap((d) => [`Read(/${d}/**)`, `Edit(/${d}/**)`]), ...copyRules("gryphon")] });
 });
 
 test("#25 Protected off: a scope-only settings file is still written (plus the approval-store deny, review #6)", () => {
@@ -255,7 +257,7 @@ test("#25 Protected off: a scope-only settings file is still written (plus the a
   const files = valuesOf(args, "--settings");
   assert.equal(files.length, 1);
   const { buildApprovalsStoreDenyGlobs } = require("@polleoai/gryphon-protect");
-  assert.deepEqual(readJson(files[0]), { permissions: { deny: [...buildApprovalsStoreDenyGlobs(), ...ownRules(vault)] }, autoMemoryEnabled: false });
+  assert.deepEqual(readJson(files[0]), { permissions: { deny: [...buildApprovalsStoreDenyGlobs(), ...ownRules(vault), ...copyRules("gryphon")] }, autoMemoryEnabled: false });
   if (process.platform !== "win32") assert.equal(fs.statSync(files[0]).mode & 0o777, 0o600);
 });
 

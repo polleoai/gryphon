@@ -27,19 +27,10 @@ function makePluginShell(lastSessionId) {
   return settings;
 }
 
-// The cleanup is a method on GryphonPlugin. Re-implement the same
-// logic in this test harness so we can exercise it without the full
-// plugin lifecycle. If the production logic drifts, the source-quote
-// test below catches it.
+// The real method, called on just the settings.
 function installCleanupHarness() {
-  function _dropStalePerReloadSessionIdsFor(settings) {
-    const sid = settings && settings.lastSessionId;
-    if (typeof sid !== "string" || !sid) return;
-    if (sid.startsWith("codex-cli-") || sid.startsWith("gemini-cli-") ||
-        sid.startsWith("antigravity-cli-")) {
-      settings.lastSessionId = null;
-    }
-  }
+  const mod = require("../src/plugin"), GryphonPlugin = mod.default || mod.GryphonPlugin || mod;
+  const _dropStalePerReloadSessionIdsFor = (settings) => GryphonPlugin.prototype._dropStalePerReloadSessionIds.call({ settings });
   return { _dropStalePerReloadSessionIdsFor };
 }
 
@@ -102,4 +93,8 @@ test("plugin.js loadSettings still calls _dropStalePerReloadSessionIds()", () =>
     "_dropStalePerReloadSessionIds must check for the codex-cli / gemini-cli prefixes");
   assert.match(src, /antigravity-cli-/,
     "_dropStalePerReloadSessionIds must also check the antigravity-cli prefix (issue #19)");
+});
+
+test("a session name that isn't a text is dropped: a vault's settings can hold anything", () => {
+  for (const odd of [{ toString: "x" }, ["a"], 7, true]) assert.equal(makePluginShell(odd).lastSessionId, null);
 });

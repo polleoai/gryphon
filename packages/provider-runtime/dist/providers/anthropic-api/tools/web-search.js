@@ -91,7 +91,8 @@ async function execute(input, ctx) {
     catch (e) {
         if (e === timeoutError)
             return _error(timeoutError.message);
-        return _error(`Brave Search request failed: ${e.message}`);
+        // The network's own words: marked as text from outside, and short, as in WebFetch.
+        return { ..._error(`Brave Search request failed: ${String(e.message).slice(0, 300)}`), fromOutside: true };
     }
     if (response.status === 401 || response.status === 403) {
         return _error(`Brave Search rejected the API key (HTTP ${response.status}). Check Settings → Gryphon → Brave Search API key.`);

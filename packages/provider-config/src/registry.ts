@@ -119,8 +119,11 @@ const MODELS = [
   // Probed 2026-10-05 for real completions:
   //   codex 0.145.0: ✓ gpt-5.6-terra   ✗ gpt-6-luna  ✗ gpt-6.1-sol  ✗ gpt-6-astra
   //   codex 0.160.1: ✓ gpt-6-luna      ✗ gpt-6.1-sol ✗ gpt-6-sol    ✗ gpt-6-astra
-  // So support depends on the CLIENT version, not only the model — the reason
-  // the Codex default stays on gpt-5.6-terra (works on old and new clients).
+  // Again 2026-12-29, codex 0.145.0: ✗ gpt-5.6-terra (it answered on 12-25)
+  //   ✓ gpt-5.6-luna  ✗ gpt-6-luna. The server's list for this client has only
+  //   gpt-5.6-luna left, so that is the Codex default.
+  // So support depends on the CLIENT version, not only the model, and it can
+  // change on the server without a new client.
   // Codex authed with an OPENAI_API_KEY is NOT subject to this restriction.
   {
     // Verified 2026-10-05: real completion via the OpenAI Responses API
@@ -156,22 +159,32 @@ const MODELS = [
     dropdown: { label: "GPT-6 Luna", desc: "Fastest, cheapest" },
   },
   {
-    // Kept in the dropdown although superseded: it is the only balanced
-    // model Codex's ChatGPT auth accepts on every client version probed.
-    // Verified: real completion via codex 0.145.0 → "OK"
+    // Still served by the API. NOT codexCliSupported: since late 12-2026
+    // OpenAI's server refuses it for a ChatGPT sign-in ("model_not_found",
+    // 2026-12-29). Codex with an API key would still get it, but Gryphon
+    // can't tell the two sign-ins apart yet.
     id: "gpt-5.6-terra",
     vendor: "openai",
     pricing: { input: 2.00, output: 12.00, cached_input: 0.20 },
     longContext: { above: 272_000, pricing: { input: 4.00, output: 18.00, cached_input: 0.40 } },
-    dropdown: { label: "GPT-5.6 Terra", desc: "Balanced, works with Codex sign-in" },
+    dropdown: { label: "GPT-5.6 Terra", desc: "Balanced" },
+  },
+  {
+    // The Codex default, and offered there only: the API has gpt-6-luna.
+    // Verified 2026-12-29: real completion via codex 0.145.0, ChatGPT sign-in.
+    id: "gpt-5.6-luna",
+    vendor: "openai",
+    pricing: { input: 0.20, output: 1.20, cached_input: 0.02 },
+    longContext: { above: 272_000, pricing: { input: 0.40, output: 1.80, cached_input: 0.04 } },
+    dropdown: { label: "GPT-5.6 Luna", desc: "Works with Codex sign-in" },
+    apiMenu: false,
     codexCliSupported: true,
   },
   // Superseded, no shutdown announced — hidden, priced, migrated.
   // `codexCliSupported` is kept only where Codex's own catalog
-  // (`codex debug models`) still lists the id: 0.145 lists gpt-5.6-terra and
-  // gpt-5.6-luna only (2026-11-16), so gpt-5.5 / 5.4 / 5.4-mini coerce to the
-  // Codex default instead of failing. scripts/cli-catalog-check.ts gates this.
-  { id: "gpt-5.6-luna", vendor: "openai", pricing: { input: 0.20, output: 1.20, cached_input: 0.02 }, longContext: { above: 272_000, pricing: { input: 0.40, output: 1.80, cached_input: 0.04 } }, codexCliSupported: true },
+  // (`codex debug models`) still lists the id: for 0.145 only gpt-5.6-luna
+  // (2026-12-29), so gpt-5.5 / 5.4 / 5.4-mini coerce to the Codex default
+  // instead of failing. scripts/cli-catalog-check.ts gates this.
   { id: "gpt-5.5",      vendor: "openai", pricing: { input: 5.00, output: 30.00, cached_input: 0.50 }, longContext: { above: 272_000, pricing: { input: 10.00, output: 45.00, cached_input: 1.00 } } },
   { id: "gpt-5.4",      vendor: "openai", pricing: { input: 2.50, output: 15.00, cached_input: 0.25 }, longContext: { above: 272_000, pricing: { input: 5.00, output: 22.50, cached_input: 0.50 } } },
   { id: "gpt-5.4-mini", vendor: "openai", pricing: { input: 0.75, output: 4.50, cached_input: 0.075 } },
@@ -347,6 +360,7 @@ const RETIRED_MODEL_MIGRATION: Record<string, string> = {
   // OpenAI — hidden. A Codex user landing on a Codex-unsupported successor
   // (gpt-6.1-sol, gpt-6-luna) is still safe: coerceToCodexCliModel maps it
   // to the Codex default at spawn, and the toolbar mirrors that resolver.
+  // The plugin's own load does the same for a saved model (_migrateRetiredModels).
   "gpt-5.5":                "gpt-6.1-sol",
   "gpt-5.4":                "gpt-6.1-sol",
   "gpt-5.4-mini":           "gpt-5.6-terra",

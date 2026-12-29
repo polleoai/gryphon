@@ -19,6 +19,7 @@
  */
 
 import * as path from "path";
+import { openablePath } from "./path-length";
 import * as fs from "fs";
 
 class PathOutsideVaultError extends Error {
@@ -51,7 +52,9 @@ function resolveVaultPath(requested: string, vaultRoot: string): string {
   const root = path.resolve(vaultRoot);
   const realRoot = fs.realpathSync(root);
   // Resolve relative against vault root; absolute paths normalize as-is.
-  const candidate = path.resolve(root, requested);
+  const openable = openablePath(requested);
+  if (openable === null) throw new Error("The path is too long.");
+  const candidate = path.resolve(root, openable);
 
   // Cheap lexical check first — rejects `..` escapes and absolute paths
   // outside the vault without any stat syscalls.

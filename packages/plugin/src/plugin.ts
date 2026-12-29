@@ -17,7 +17,7 @@ import { GryphonChatView } from "./chat-view";
 // delegates its shared render helpers to the same module for a single source.
 import { renderGryphonSettings, renderSectionHeading, descToTooltip, renderUnconfirmedSecurityRow } from "./settings-view";
 import * as securityUi from "./security-settings";
-import { DEFAULT_SETTINGS, MODEL_ALIAS_MIGRATION, MODEL_RETIREMENT_MIGRATION, retirementNoticeFor, DEFAULT_PROTECTED_PATHS, DEFAULT_PROTECTED_COMMANDS } from "./constants";
+import { DEFAULT_SETTINGS, MODEL_ALIAS_MIGRATION, MODEL_RETIREMENT_MIGRATION, retirementNoticeFor, codexModelFor, DEFAULT_PROTECTED_PATHS, DEFAULT_PROTECTED_COMMANDS } from "./constants";
 import { SkillRegistry } from "./skills";
 import {
   isObsidianRestApiUrl,
@@ -31,7 +31,7 @@ import {
 } from "@polleoai/gryphon-protect";
 import { attackDetector } from "@polleoai/gryphon-protect";
 import { patchTargets } from "@polleoai/gryphon-protect";
-import { ProvenanceStore } from "@polleoai/gryphon-protect";
+import { ProvenanceStore, linkedFolder } from "@polleoai/gryphon-protect";
 import { sweepGryphonOrphans, setPermissionModalUi } from "@polleoai/gryphon-protect";
 import { buildProviderUnreadyNotice, disposeHoverTooltip } from "./settings-view";
 import { MarkdownView } from "obsidian";
@@ -116,6 +116,9 @@ interface ProvenanceMetadata {
   sourceCommand?: string;
   taggedAt?: string;
 }
+
+/** One saved model id that was changed at load; `codex`: because of what Codex accepts. */
+type ModelChange = { key: string; from: string; to: string; codex?: boolean };
 
 /** One built-in protected-pattern entry: a plain string (legacy) or a described rule. */
 type ProtectedDefault = string | {
@@ -960,7 +963,8 @@ class GryphonPlugin extends Plugin {
     // but without persistent tags. Session flags live on the plugin
     // instance (cleared on unload), keyed by CC session_id.
     const pluginDir = this.absolutePluginDir();
-    this.provenanceStore = pluginDir ? new ProvenanceStore(pluginDir) : null;
+    const linkWaits = !!this._linkedFolderWaiting();
+    this.provenanceStore = pluginDir && !linkWaits ? new ProvenanceStore(pluginDir) : null;
     this._sessionFlags = new Map();  // session_id → { untrustedContentActive: bool }
 
     // Sessions whose JSONL/transcript carries a Gryphon protected-deny
@@ -1005,7 +1009,7 @@ class GryphonPlugin extends Plugin {
     // from having their in-flight files touched.
     try {
       const s = sweepGryphonOrphans({
-        pluginDir,
+        pluginDir: linkWaits ? null : pluginDir,
         truncateTraceLog: !!(this.settings && this.settings.devCliDebug),
       });
       // Debug-gated: an orphan sweep is internal housekeeping a user cannot
@@ -1295,6 +1299,47 @@ class GryphonPlugin extends Plugin {
    * null when the vault adapter doesn't expose a basePath (e.g. some
    * non-file-backed test environments).
    */
+  /** The real place of Gryphon's folder when it lies outside this vault and the user hasn't said yes to that. */
+  _linkedFolderWaiting(): string | null {
+    const base = this._vaultBase();
+    return base ? linkedFolder.waiting(base, this.settingsPlaces()) : null;
+  }
+
+  /** Where the settings in use were loaded from, when that was outside this vault, without a yes, and can't get one any more. */
+  linkedFolderGone(): string | null {
+    const base = this._vaultBase();
+    return base ? linkedFolder.loadedWithoutYes(base, this._settingsLoadedFrom) : null;
+  }
+
+  declare _settingsLoadedFrom: string[] | undefined;
+  _vaultBase(): string | null { return (this.app?.vault?.adapter as AdapterWithBasePath | undefined)?.basePath || null; }
+
+  /** Gryphon's folder and its settings file, by the plugin's id and as Obsidian calls the folder: it reads and writes there. */
+  settingsPlaces(): string[] {
+    const base = this._vaultBase(), own = this.absolutePluginDir(), dir = this.manifest?.dir;
+    return [...new Set([...(own ? [own] : []), ...(base && typeof dir === "string" && dir ? [path.resolve(base, dir)] : [])])].flatMap((d) => [d, path.join(d, "data.json")]);
+  }
+
+  _linkedFolderTold = false; // the notice about unsaved settings, once per session
+
+  /** Every write of data.json, also the ones on loading. It may be another vault's file, or its settings: not before the user's yes. */
+  async saveData(data: unknown): Promise<void> {
+    if (this._linkedFolderWaiting() || this.linkedFolderGone()) return;
+    await super.saveData(data);
+  }
+
+  /** The user said yes: what waited is written now. */
+  async onLinkedFolderAllowed(): Promise<void> {
+    this.ensureProvenanceStore();
+    await this.saveData(this.settings);
+  }
+
+  /** Made late when the folder waited for a yes, also one given in another window. */
+  ensureProvenanceStore(): void {
+    const dir = this.absolutePluginDir();
+    if (!this.provenanceStore && dir && !this._linkedFolderWaiting() && !this.linkedFolderGone()) this.provenanceStore = new ProvenanceStore(dir);
+  }
+
   absolutePluginDir() {
     const base = this.app && this.app.vault && this.app.vault.adapter && (this.app.vault.adapter as AdapterWithBasePath).basePath;
     const id = this.manifest && this.manifest.id;
@@ -1966,6 +2011,8 @@ class GryphonPlugin extends Plugin {
     // Keep the raw user-saved data before merging with defaults. Migration
     // needs it to distinguish "user explicitly set X" from "default filled
     // X in" — Object.assign collapses those two cases into the same value.
+    const base = this._vaultBase();
+    this._settingsLoadedFrom = base ? linkedFolder.outsideOf(base, this.settingsPlaces()) : [];
     const userData = ((await this.loadData()) as Record<string, unknown> | null) || {};
     this.settings = Object.assign({}, DEFAULT_SETTINGS, userData);
     // Until 2.14.3 a compaction's summary waited here, in the vault, where somebody else's could stand too.
@@ -2052,7 +2099,8 @@ class GryphonPlugin extends Plugin {
    */
   _dropStalePerReloadSessionIds() {
     const sid = this.settings && this.settings.lastSessionId;
-    if (typeof sid !== "string" || !sid) return;
+    if (typeof sid !== "string") { if (sid) this.settings.lastSessionId = null; return; } // anything can stand in a vault's file
+    if (!sid) return;
     if (sid.startsWith("codex-cli-") || sid.startsWith("gemini-cli-") ||
         sid.startsWith("antigravity-cli-")) {
       // Debug-gated for the same reason: the session reset is automatic and
@@ -2160,19 +2208,23 @@ class GryphonPlugin extends Plugin {
    * in place would spawn that model while the toolbar shows the vendor
    * default's label (the label falls back for ids outside the dropdown).
    *
+   * Where Codex is chosen, the model becomes one Codex accepts: the setting
+   * is shared with the API, where e.g. gpt-5.6-terra is still served.
+   *
    * Idempotent: successors are current ids, so a second load changes
    * nothing. Returns what changed so the caller can tell the user.
    */
-  _migrateRetiredModels(): Array<{ key: string; from: string; to: string }> {
-    const changes: Array<{ key: string; from: string; to: string }> = [];
-    for (const key of ["model", "fallbackModel"]) {
+  _migrateRetiredModels(): ModelChange[] {
+    const changes: ModelChange[] = [];
+    for (const [key, chosen] of [["model", "providerPreference"], ["fallbackModel", "fallbackProviderPreference"]]) {
       const from = this.settings[key];
-      if (typeof from === "string"
-          && Object.prototype.hasOwnProperty.call(MODEL_RETIREMENT_MIGRATION, from)) {
-        const to = MODEL_RETIREMENT_MIGRATION[from];
-        this.settings[key] = to;
-        changes.push({ key, from, to });
-      }
+      if (typeof from !== "string" || !from) continue;
+      const codex = this.settings[chosen] === "codex-cli";
+      let to = Object.prototype.hasOwnProperty.call(MODEL_RETIREMENT_MIGRATION, from) ? MODEL_RETIREMENT_MIGRATION[from] : from;
+      if (codex) to = codexModelFor(to);
+      if (to === from) continue;
+      this.settings[key] = to;
+      changes.push(codex ? { key, from, to, codex } : { key, from, to });
     }
     return changes;
   }
@@ -2184,13 +2236,17 @@ class GryphonPlugin extends Plugin {
    * @param changes  output of _migrateRetiredModels — each entry is
    *                 { key: "model" | "fallbackModel", from, to } (raw ids).
    */
-  _describeModelRetirement(changes: Array<{ key: string; from: string; to: string }>): string | null {
+  _describeModelRetirement(changes: ModelChange[]): string | null {
     // #47: announce only the migrations the registry flags (successor costs
     // more, has a smaller context, or the old price is gone); the cheaper
     // moves stay silent (owner rulings "A" and "1.", 2026-11-20).
     const lines: string[] = [];
+    // Whatever was saved, Codex ran on GPT-5.6 Terra in 2.10.0 to 2.14.4: one line, also when both settings changed.
+    if (changes.some((c) => c.codex)) {
+      lines.push("Gryphon: Codex now uses GPT-5.6 Luna, a smaller model. OpenAI refuses GPT-5.6 Terra when you sign in with ChatGPT.");
+    }
     for (const c of changes) {
-      const n = retirementNoticeFor(c.from);
+      const n = c.codex ? null : retirementNoticeFor(c.from);
       if (n) lines.push(this._formatRetirementNotice(c, n));
     }
     return lines.length > 0 ? lines.join("\n") : null;
@@ -2276,6 +2332,13 @@ class GryphonPlugin extends Plugin {
 
   async saveSettings() {
     await this.saveData(this.settings);
+    const waits = !this._linkedFolderTold && this._linkedFolderWaiting();
+    if (waits || (!this._linkedFolderTold && this.linkedFolderGone())) {
+      this._linkedFolderTold = true;
+      new Notice(waits
+        ? "Gryphon's folder in this vault, or a file in it, is a link to another place, so your settings aren't saved yet. Send a message in the chat, and Gryphon asks you about it."
+        : "The settings you see were loaded through a link to another place, so they aren't saved in this vault. Restart Obsidian to load this vault's own.", 12000);
+    }
     // Issue #40: notify any open GryphonChatView instances (and
     // consumer plugins listening) that settings changed, so they can
     // refresh toolbar badges + invalidate any settings-derived cached

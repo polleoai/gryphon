@@ -37,9 +37,9 @@ declare const MODELS: ({
     contextTokens: number;
     coldStartMs: number;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -56,9 +56,9 @@ declare const MODELS: ({
     coldStartMs: number;
     isDefault: boolean;
     longContext?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -75,9 +75,9 @@ declare const MODELS: ({
     coldStartMs: number;
     longContext?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -91,9 +91,9 @@ declare const MODELS: ({
     longContext?: undefined;
     dropdown?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -117,9 +117,9 @@ declare const MODELS: ({
     contextTokens?: undefined;
     coldStartMs?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -143,9 +143,9 @@ declare const MODELS: ({
     isDefault: boolean;
     contextTokens?: undefined;
     coldStartMs?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -166,35 +166,12 @@ declare const MODELS: ({
         label: string;
         desc: string;
     };
+    apiMenu: boolean;
     codexCliSupported: boolean;
     contextTokens?: undefined;
     coldStartMs?: undefined;
     isDefault?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
-} | {
-    id: string;
-    vendor: string;
-    pricing: {
-        input: number;
-        output: number;
-        cached_input: number;
-    };
-    longContext: {
-        above: number;
-        pricing: {
-            input: number;
-            output: number;
-            cached_input: number;
-        };
-    };
-    codexCliSupported: boolean;
-    dropdown?: undefined;
-    contextTokens?: undefined;
-    coldStartMs?: undefined;
-    isDefault?: undefined;
-    antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -215,9 +192,9 @@ declare const MODELS: ({
     contextTokens?: undefined;
     coldStartMs?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -231,9 +208,9 @@ declare const MODELS: ({
     contextTokens?: undefined;
     coldStartMs?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -269,9 +246,9 @@ declare const MODELS: ({
     contextTokens?: undefined;
     coldStartMs?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -288,9 +265,9 @@ declare const MODELS: ({
     longContext?: undefined;
     contextTokens?: undefined;
     coldStartMs?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 })[];
 declare const VENDOR_FALLBACK_PRICING: Record<string, Record<string, number>>;
 declare const CROSS_VENDOR_ALIASES: Record<string, Record<string, string>>;
@@ -325,9 +302,9 @@ declare function allModels(): ({
     contextTokens: number;
     coldStartMs: number;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -344,9 +321,9 @@ declare function allModels(): ({
     coldStartMs: number;
     isDefault: boolean;
     longContext?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -363,9 +340,9 @@ declare function allModels(): ({
     coldStartMs: number;
     longContext?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -379,9 +356,9 @@ declare function allModels(): ({
     longContext?: undefined;
     dropdown?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -405,9 +382,9 @@ declare function allModels(): ({
     contextTokens?: undefined;
     coldStartMs?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -431,9 +408,9 @@ declare function allModels(): ({
     isDefault: boolean;
     contextTokens?: undefined;
     coldStartMs?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -454,35 +431,12 @@ declare function allModels(): ({
         label: string;
         desc: string;
     };
+    apiMenu: boolean;
     codexCliSupported: boolean;
     contextTokens?: undefined;
     coldStartMs?: undefined;
     isDefault?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
-} | {
-    id: string;
-    vendor: string;
-    pricing: {
-        input: number;
-        output: number;
-        cached_input: number;
-    };
-    longContext: {
-        above: number;
-        pricing: {
-            input: number;
-            output: number;
-            cached_input: number;
-        };
-    };
-    codexCliSupported: boolean;
-    dropdown?: undefined;
-    contextTokens?: undefined;
-    coldStartMs?: undefined;
-    isDefault?: undefined;
-    antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -503,9 +457,9 @@ declare function allModels(): ({
     contextTokens?: undefined;
     coldStartMs?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -519,9 +473,9 @@ declare function allModels(): ({
     contextTokens?: undefined;
     coldStartMs?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -557,9 +511,9 @@ declare function allModels(): ({
     contextTokens?: undefined;
     coldStartMs?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -576,9 +530,9 @@ declare function allModels(): ({
     longContext?: undefined;
     contextTokens?: undefined;
     coldStartMs?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 })[];
 declare function modelsByVendor(vendor: string): ({
     id: string;
@@ -603,9 +557,9 @@ declare function modelsByVendor(vendor: string): ({
     contextTokens: number;
     coldStartMs: number;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -622,9 +576,9 @@ declare function modelsByVendor(vendor: string): ({
     coldStartMs: number;
     isDefault: boolean;
     longContext?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -641,9 +595,9 @@ declare function modelsByVendor(vendor: string): ({
     coldStartMs: number;
     longContext?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -657,9 +611,9 @@ declare function modelsByVendor(vendor: string): ({
     longContext?: undefined;
     dropdown?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -683,9 +637,9 @@ declare function modelsByVendor(vendor: string): ({
     contextTokens?: undefined;
     coldStartMs?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -709,9 +663,9 @@ declare function modelsByVendor(vendor: string): ({
     isDefault: boolean;
     contextTokens?: undefined;
     coldStartMs?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -732,35 +686,12 @@ declare function modelsByVendor(vendor: string): ({
         label: string;
         desc: string;
     };
+    apiMenu: boolean;
     codexCliSupported: boolean;
     contextTokens?: undefined;
     coldStartMs?: undefined;
     isDefault?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
-} | {
-    id: string;
-    vendor: string;
-    pricing: {
-        input: number;
-        output: number;
-        cached_input: number;
-    };
-    longContext: {
-        above: number;
-        pricing: {
-            input: number;
-            output: number;
-            cached_input: number;
-        };
-    };
-    codexCliSupported: boolean;
-    dropdown?: undefined;
-    contextTokens?: undefined;
-    coldStartMs?: undefined;
-    isDefault?: undefined;
-    antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -781,9 +712,9 @@ declare function modelsByVendor(vendor: string): ({
     contextTokens?: undefined;
     coldStartMs?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -797,9 +728,9 @@ declare function modelsByVendor(vendor: string): ({
     contextTokens?: undefined;
     coldStartMs?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -835,9 +766,9 @@ declare function modelsByVendor(vendor: string): ({
     contextTokens?: undefined;
     coldStartMs?: undefined;
     isDefault?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 } | {
     id: string;
     vendor: string;
@@ -854,9 +785,9 @@ declare function modelsByVendor(vendor: string): ({
     longContext?: undefined;
     contextTokens?: undefined;
     coldStartMs?: undefined;
+    apiMenu?: undefined;
     codexCliSupported?: undefined;
     antigravityCliSupported?: undefined;
-    apiMenu?: undefined;
 })[];
 declare function longContextFor(modelId: string, vendor?: string): {
     above: number;

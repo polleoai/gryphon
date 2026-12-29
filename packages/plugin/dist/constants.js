@@ -8,7 +8,7 @@
  * options.extraToolStatus hook.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_COLD_START_BUDGET_MS = exports.MIN_COLD_START_BUDGET_MS = exports.DEFAULT_COLD_START_BUDGET_MS = exports.COLD_START_BUDGET_MS = exports.AUTO_COMPACT_SDK_THRESHOLD_PCT = exports.CONTEXT_WARN_RESET_PCT = exports.CONTEXT_WARN_PCT = exports.FALLBACK_PROVIDER_PREFS = exports.PROVIDER_PREFS = exports.RESERVED_SKILL_NAMES = exports.CC_BLOCKED_IN_STREAM_JSON = exports.SLASH_COMMANDS = exports.MODEL_CONTEXT = exports.PERMS = exports.EFFORTS = exports.retirementNoticeFor = exports.MODEL_RETIREMENT_MIGRATION = exports.MODEL_ALIAS_MIGRATION = exports.MODELS = exports.PROTECTED_CATEGORIES = exports.DEFAULT_PROTECTED_COMMANDS = exports.DEFAULT_PROTECTED_PATHS = exports.DEFAULT_PROVIDER_PREFERENCE = exports.DEFAULT_SETTINGS = exports.TOOL_STATUS_CORE = void 0;
+exports.MAX_COLD_START_BUDGET_MS = exports.MIN_COLD_START_BUDGET_MS = exports.DEFAULT_COLD_START_BUDGET_MS = exports.COLD_START_BUDGET_MS = exports.AUTO_COMPACT_SDK_THRESHOLD_PCT = exports.CONTEXT_WARN_RESET_PCT = exports.CONTEXT_WARN_PCT = exports.FALLBACK_PROVIDER_PREFS = exports.PROVIDER_PREFS = exports.RESERVED_SKILL_NAMES = exports.CC_BLOCKED_IN_STREAM_JSON = exports.SLASH_COMMANDS = exports.MODEL_CONTEXT = exports.PERMS = exports.EFFORTS = exports.codexModelFor = exports.retirementNoticeFor = exports.MODEL_RETIREMENT_MIGRATION = exports.MODEL_ALIAS_MIGRATION = exports.MODELS = exports.PROTECTED_CATEGORIES = exports.DEFAULT_PROTECTED_COMMANDS = exports.DEFAULT_PROTECTED_PATHS = exports.DEFAULT_PROVIDER_PREFERENCE = exports.DEFAULT_SETTINGS = exports.TOOL_STATUS_CORE = void 0;
 exports.visibleProviderPrefs = visibleProviderPrefs;
 exports.resolveConnectionTimeoutMs = resolveConnectionTimeoutMs;
 // v2.2: registry must be required at the top so it is available when
@@ -941,6 +941,9 @@ exports.MODEL_RETIREMENT_MIGRATION = MODEL_RETIREMENT_MIGRATION;
 // #47: the one-time Notice data for a retired id, or null when it stays silent.
 const retirementNoticeFor = gryphon_provider_config_1.registry.retirementNoticeFor;
 exports.retirementNoticeFor = retirementNoticeFor;
+// The model Codex is started with for a saved one: itself, or Codex's default.
+const codexModelFor = gryphon_provider_config_1.pricing.openai.coerceToCodexCliModel;
+exports.codexModelFor = codexModelFor;
 const EFFORTS = [
     { value: "low", label: "Low", desc: "Quick answers" },
     { value: "medium", label: "Medium", desc: "Standard" },

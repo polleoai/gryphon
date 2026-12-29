@@ -88,12 +88,12 @@ declare function getCodexCliModelDropdownOptions(): {
     id: string;
     label: string;
 }[];
-declare const CODEX_CLI_DEFAULT_MODEL = "gpt-5.6-terra";
+declare const CODEX_CLI_DEFAULT_MODEL = "gpt-5.6-luna";
 /**
  * Codex-CLI-specific resolver — like `coerceToVendorModel` but further
  * restricts to the ChatGPT-account-supported subset. Cross-vendor stale
  * ids (`sonnet`, `gemini-2.5-flash`), API-only ids (`gpt-5-mini`,
- * `gpt-4o`), and unknowns all fall through to `gpt-5.6-terra` rather
+ * `gpt-4o`), and unknowns all fall through to the Codex default rather
  * than reaching codex's spawn arg and getting a 400 at request time.
  */
 declare function coerceToCodexCliModel(alias: string | null | undefined): string;

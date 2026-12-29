@@ -330,7 +330,7 @@ class ClaudeCodeProvider {
                     }
                     catch { /* not there: by its name */ }
                     return [dir, real];
-                }).flatMap((dir) => (0, gryphon_protect_1.buildOwnFolderDenyGlobs)(this.cwd, dir)))] : [];
+                }).flatMap((dir) => (0, gryphon_protect_1.buildOwnFolderDenyGlobs)(this.cwd, dir)).concat((0, gryphon_protect_1.buildCopyDenyGlobs)((0, gryphon_protect_1.ownFolderNames)(this.options.plugin))))] : [];
         // An install from Obsidian's directory has only three files, and never had the check scripts.
         let installWithoutCheckFiles = false;
         if (enableHooks) {

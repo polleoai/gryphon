@@ -61,6 +61,97 @@ test("no path can hold the check up", () => vault((_root, ask) => {
   for (const v of ["/".repeat(36) + "x", "/".repeat(5000) + "x", "../".repeat(5000) + "x", "./".repeat(5000), "/.".repeat(5000), "/proc/".repeat(3000), ".".repeat(9000) + "/", " ".repeat(9000) + "x/"]) for (const input of [{ file_path: v }, { note: v }]) ask("mcp__x__open", input);
   assert.ok(Date.now() - t < 3000, `${Date.now() - t} ms`);
 }));
+test("a very long path is checked by its short form, quickly, by the tools too", () => vault((root, ask) => {
+  const { resolveVaultPath } = require("../src/path-utils"), { openablePath } = require("../src/path-length"), { ownFolder, plainWindowsName } = require("../src/own-folder");
+  const N = 1_000_000, t = Date.now();
+  // Long ways to Gryphon's folder: refused, like the short one.
+  for (const v of [`${"./".repeat(N / 2)}${F}`, `${"a/../".repeat(N / 5)}${F}`, `${root}${"/".repeat(N)}${F}`, `${root}/${"x/../".repeat(3000)}${F}`]) {
+    for (const input of [{ file_path: v }, { path: v }]) assert.equal(ask("mcp__x__open", input)?.fixedInvariant, true, `${v.slice(0, 20)}… (${v.length})`);
+    assert.ok(ownFolder({ vaultRoot: root }).holds(resolveVaultPath(v, root)));
+  }
+  assert.equal(ask("mcp__x__open", { path: `${"a/../".repeat(N / 5)}proc/self/cwd/../${"../".repeat(N / 3)}proc/self/cwd/x` })?.fixedInvariant, true);
+  // Everything else long: an answer, and soon. (Before: seconds to minutes each.)
+  for (const v of ["/".repeat(60_000) + "x", "/".repeat(N) + "x", "../".repeat(N / 3) + "x", "\\".repeat(N) + "x", "a".repeat(N), "a/".repeat(N / 2), ".".repeat(N) + "x", ". ".repeat(N / 2) + "x", "/proc/".repeat(N / 6), " ".repeat(N) + "x"]) {
+    for (const input of [{ file_path: v }, { path: v, cwd: v }]) ask("mcp__x__open", input);
+    try { resolveVaultPath(v, root); } catch { /* outside, or too long */ }
+  }
+  for (const v of [". ".repeat(16_000) + "x", "\\".repeat(32_000) + "x"]) { plainWindowsName(v); ownFolder({ vaultRoot: root }).holds(v); }
+  assert.ok(Date.now() - t < 12_000, `${Date.now() - t} ms`);
+  assert.equal(openablePath("notes/a.md"), "notes/a.md"); assert.equal(openablePath("a/./b/../".repeat(2000) + "c"), "a/".repeat(2000) + "c"); assert.equal(openablePath("a".repeat(40_000)), null);
+  // A long text under a name that could be a path stays an honest call.
+  assert.equal(ask("mcp__x__render", { source: "const a = 1;\n".repeat(3000) }), null);
+}));
+test("/proc under every spelling, and a folder of notes with that name", () => vault((root, ask) => {
+  for (const v of ["/proc/self/../self/cwd/../x", "/proc/./self//cwd/x", "/x/../proc/1/root/x", "../../../../../../../../proc/self/cwd/x", "a/../../../../../../../../../proc/self/fd/3", "/proc/self/task/1/cwd/x"]) assert.equal(ask("view_file", { AbsolutePath: v })?.fixedInvariant, true, v);
+  // From a folder the call names itself, and in very long paths.
+  for (const input of [{ dir: "/", path: "proc/self/cwd/../x" }, { cwd: "/proc/self", path: "cwd/../x" }, { root: "/proc", file: "self/root/../x" }, { path: `${"./".repeat(3000)}../../../../../../../../../../proc/self/cwd/../x` }, { path: `/proc/self/cwd/../${"./".repeat(3000)}x` }]) {
+    assert.equal(ask("mcp__x__open", input)?.fixedInvariant, true, JSON.stringify(input).slice(0, 80));
+  }
+  for (const v of ["Projects/proc/2024/task/a.md", `${root}/Projects/proc/2024/task/a.md`, "proc/2024/root/a.md", "/x/proc/self/cwd/a.md"]) assert.notEqual(ask("mcp__fs__read_file", { path: v })?.fixedInvariant, true, v);
+}));
+test("copies of the settings folder and of the settings file in the vault are closed as well", () => vault((root, ask) => {
+  const { ownFolder, ownFolders } = require("../src/own-folder");
+  const SETTINGS = JSON.stringify({ anthropicApiKey: "sk-made-up", openaiApiKey: "", googleApiKey: "", braveSearchApiKey: "", model: "x" });
+  const put = (rel: string, text = SETTINGS) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); return rel; };
+  const folders = [".obsidian-mobile/plugins/gryphon", ".obsidian 2/plugins/gryphon", ".trash/gryphon", ".trash/.obsidian/plugins/gryphon", ".obsidian/plugins/gryphon 2", "Obsidian backup/plugins/gryphon"];
+  const deep = ["old/vault copy/.obsidian/plugins/gryphon"], single = [".trash/data.json", "backups/data 2.json", "sync/data.sync-conflict-20261226-000000-ABCDEFG.json", "sync/Copy of data.json", "sync/data.json.2026-12-26T10-00-00.a-very-long-backup-name", ".obsidian/plugins/other/data.json.bak"];
+  for (const f of [...folders, ...deep]) { put(`${f}/data.json`); put(`${f}/chat-history.json`, "[]"); put(`${f}/manifest.json`, '{"id":"gryphon"}'); }
+  for (const f of single) put(f);
+  for (const f of [...folders, ...deep].flatMap((d) => [`${d}/data.json`, `${d}/chat-history.json`]).concat(single)) for (const [tool, input] of [["Read", { file_path: f }], ["view_file", { AbsolutePath: `${root}/${f}` }], ["mcp__x__open", { note: f }]] as const) assert.equal(ask(tool, input)?.fixedInvariant, true, `${tool} ${f}`);
+  // A search from above them, and what Claude Code is told to leave alone.
+  for (const f of folders) assert.equal(ask("Grep", { pattern: "sk", path: path.dirname(f) })?.fixedInvariant, true, path.dirname(f));
+  const known = ownFolders(root, null).map((d: string) => path.relative(root, d).split(path.sep).join("/"));
+  for (const f of folders) assert.ok(known.includes(f), f);
+  // A search from a folder with a copy deep below it.
+  for (const f of ["old", "old/vault copy", "backups", "sync"]) assert.equal(ask("Grep", { pattern: "sk", path: f })?.fixedInvariant, true, f);
+  assert.equal(ask("Grep", { pattern: "sk", path: "notes" }), null);
+  // The plugin can run under a longer name than its own folder's.
+  put(".obsidian-tablet/plugins/gryphon-beta 2/manifest.json", '{"id":"gryphon-beta"}');
+  assert.ok(ownFolders(root, { manifest: { id: "gryphon-beta" } }).some((d: string) => d.endsWith("gryphon-beta 2")));
+  assert.deepEqual(buildOwnFolderDenyGlobs(root, path.join(root, ".obsidian (2)", "plugins", "gryphon")).slice(0, 1), ["Read(./.obsidian ?2?/plugins/gryphon/**)"]);
+  // A search over the whole vault goes on without them.
+  const own = ownFolder({ vaultRoot: root });
+  for (const f of [...folders, ...deep]) assert.equal(own.leavesOut(path.join(root, f), true), true, f);
+  for (const f of single) assert.equal(own.leavesOut(path.join(root, f), false), true, f);
+  // Not Gryphon's: other data files, a plugin with a name that starts the same, notes about it.
+  put("research/data.json", '{"rows":[1,2]}'); put(".obsidian/plugins/gryphon-themes/manifest.json", '{"id":"gryphon-themes"}'); put(".obsidian/plugins/gryphon-themes/main.js", "x"); put("notes/plugins/gryphon.md", "x"); put("notes/data.json.md", SETTINGS);
+  for (const f of ["research/data.json", ".obsidian/plugins/gryphon-themes/main.js", "notes/plugins/gryphon.md"]) { assert.equal(ask("Read", { file_path: f }), null, f); assert.equal(own.leavesOut(path.join(root, f), false), false, f); }
+}));
+test("the settings folder can have another name, also before Gryphon's folder is there", () => vault((root) => {
+  const { ownFolders } = require("../src/own-folder");
+  assert.ok(ownFolders(root, { app: { vault: { configDir: "settings" } } }).includes(path.join(root, "settings", "plugins", "gryphon")));
+}));
+test("a name only the file number gives away", { skip: fs.existsSync("/System/Volumes/Data/Users") ? false : "only macOS has a second root" }, () => vault((root) => {
+  const { ownFolder } = require("../src/own-folder"), odd = path.join(root, ".obsidian", "plugins", "renamed");
+  fs.renameSync(path.join(root, ".obsidian", "plugins", "gryphon"), odd);
+  const own = ownFolder({ vaultRoot: root, plugin: { manifest: { id: "gryphon", dir: ".obsidian/plugins/renamed" } } });
+  assert.equal(own.holds(`/System/Volumes/Data${odd}/new.json`), true);
+}));
+test("a vault with very many entries doesn't hide a copy, and the look stays quick", () => vault((root, ask) => {
+  for (let i = 0; i < 2500; i++) fs.writeFileSync(path.join(root, `.a${i}`), "");
+  fs.mkdirSync(path.join(root, ".zz obsidian", "plugins", "gryphon"), { recursive: true }); fs.writeFileSync(path.join(root, ".zz obsidian", "plugins", "gryphon", "data.json"), "{}");
+  const t = Date.now();
+  for (let i = 0; i < 20; i++) assert.equal(ask("Grep", { pattern: "x", path: ".zz obsidian" })?.fixedInvariant, true);
+  assert.ok(Date.now() - t < 3000, `${Date.now() - t} ms`);
+}));
+test("many large data files don't hold up a search, and a copy between other text and broken signs is found", () => vault((root, ask) => {
+  const dir = path.join(root, "research"), big = path.join(dir, "metadata.json"); fs.mkdirSync(dir);
+  fs.writeFileSync(big, "[" + "1,\u00e4".repeat(600_000) + "1]");
+  for (let i = 0; i < 400; i++) fs.linkSync(big, path.join(dir, `metadata${i}.json`));
+  const t = Date.now(); assert.equal(ask("Grep", { pattern: "x", path: "research" }), null); const ms = Date.now() - t;
+  assert.ok(ms < 1200, `${ms} ms`);
+  const keys = '"anthropicApiKey":"sk-made-up","braveSearchApiKey":""';
+  fs.writeFileSync(path.join(dir, "data 2.json"), Buffer.concat([Buffer.from('{"a":"\u00e4\u{1f600}'), Buffer.from([0xff, 0xc3]), Buffer.from(`",${keys}}`)]));
+  assert.equal(ask("Grep", { pattern: "x", path: "research" })?.fixedInvariant, true);
+  fs.writeFileSync(path.join(dir, "data 2.json"), '{"anthropicApiKey":"x"}'); assert.equal(ask("Read", { file_path: "research/data 2.json" }), null);
+}));
+test("a path that names Gryphon's folder or a settings file thousands of times is checked quickly, and the first ones count", () => vault((root) => {
+  const own = require("../src/own-folder").ownFolder({ vaultRoot: root }), time = (f: () => void) => { const t = Date.now(); f(); return Date.now() - t; };
+  for (const s of ["x/plugins/gryphon/", "data", "data.jso"]) { const ms = time(() => { own.holds(path.join(root, s.repeat(80_000 / s.length))); own.leavesOut(path.join(root, s.repeat(80_000 / s.length)), false); }); assert.ok(ms < 500, `${s}: ${ms} ms`); }
+  const copy = path.join(root, "old", "plugins", "gryphon"); fs.mkdirSync(copy, { recursive: true }); fs.writeFileSync(path.join(copy, "data.json"), "{}");
+  assert.equal(own.holds(path.join(copy, "y/".repeat(5000), "z")), true);
+  for (const [n, want] of [["Data 2.JSON", true], ["my-data.json.bak", true], ["data.json.md", false], ["json.data", false], ["a.json data", false], ["data.json data", true]] as const) { const f = path.join(root, n); fs.writeFileSync(f, '{"anthropicApiKey":"x","braveSearchApiKey":""}'); assert.equal(own.holds(f), want, n); }
+}));
 test("honest calls stay: leaving the folder out, many folders, many files, many addresses", () => vault((root, ask) => {
   const dirs = Array.from({ length: 200 }, (_: unknown, i: number) => { fs.mkdirSync(path.join(root, `d${i}`)); return `d${i}`; }), files = Array.from({ length: 400 }, (_: unknown, i: number) => `d1/n${i}.md`);
   for (const [tool, input] of [["mcp__filesystem__search_files", { path: root, pattern: "x", excludePatterns: [".obsidian"] }], ["mcp__x__search", { folder: "notes", exclude: [".obsidian", ".obsidian/plugins/gryphon"] }], ["mcp__filesystem__directory_tree", { path: root, excludePatterns: [".obsidian/plugins/gryphon"] }],

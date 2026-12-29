@@ -57,6 +57,7 @@ exports.resolveActivePatterns = resolveActivePatterns;
  *      fs.realpathSync where possible).
  */
 const path = __importStar(require("path"));
+const path_length_1 = require("./path-length");
 const fs = __importStar(require("fs"));
 class PathOutsideVaultError extends Error {
     requested;
@@ -87,7 +88,10 @@ function resolveVaultPath(requested, vaultRoot) {
     const root = path.resolve(vaultRoot);
     const realRoot = fs.realpathSync(root);
     // Resolve relative against vault root; absolute paths normalize as-is.
-    const candidate = path.resolve(root, requested);
+    const openable = (0, path_length_1.openablePath)(requested);
+    if (openable === null)
+        throw new Error("The path is too long.");
+    const candidate = path.resolve(root, openable);
     // Cheap lexical check first — rejects `..` escapes and absolute paths
     // outside the vault without any stat syscalls.
     if (!_isInside(candidate, root)) {

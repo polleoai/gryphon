@@ -111,6 +111,7 @@ exports.securityInputsOf = securityInputsOf;
 // take effect. Never add `module.exports` here (see no-mixed-module-syntax).
 const fs = __importStar(require("fs"));
 const path_identity_1 = require("./path-identity");
+const path_length_1 = require("./path-length");
 const safe_read_1 = require("./safe-read");
 const path = __importStar(require("path"));
 const os = __importStar(require("os"));
@@ -1261,7 +1262,7 @@ function _configuredPath(value) {
     return v;
 }
 function _norm(p) {
-    return p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    return (0, path_length_1.withoutTail)(p.replace(/\\/g, "/"), "/").toLowerCase();
 }
 /** `p` is `root` or inside it. Case-insensitive: a false positive refuses, never allows. */
 function _inside(p, root) {

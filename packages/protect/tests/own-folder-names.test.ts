@@ -51,8 +51,14 @@ test("Windows: other forms of the same name", { skip: !WIN && "Windows only: run
   console.log(`[own-folder-names] short name: ${short === file ? "this drive has none" : short}`);
   for (const p of [...forms, short]) assert.equal(own.holds(p), true, p);
   assert.equal(own.holds(`${root}\\notes.\\a.md`), false);
+  for (const p of [`${root}\\.obsidian.`, `${root}\\.obsidian \\plugins..`]) assert.equal(own.above(p), true, p);
 }));
 test("the name as Windows takes it", () => {
   assert.equal(plainWindowsName("C:\\V\\.obsidian\\plugins\\gryphon.\\data.json::$DATA"), "C:\\V\\.obsidian\\plugins\\gryphon\\data.json");
   assert.equal(plainWindowsName("..\\a. .\\.\\b"), "..\\a\\.\\b"); assert.equal(plainWindowsName("\\\\?\\C:\\a"), "\\\\?\\C:\\a");
 });
+test("Windows: a path that starts at the drive's own folder (`C:notes\\a.md`)", { skip: !WIN && "Windows only: runs on the Windows VM (spec 12-own-folder-unit)" }, () => vault(({ root, file, own }) => {
+  const { _resolveArgPaths } = require("../src/mcp-approvals"), drive = root.slice(0, 2);
+  for (const v of [`${drive}.obsidian\\plugins\\gryphon\\data.json`, `${drive}notes\\..\\.obsidian\\plugins\\gryphon\\data.json`, `${drive.toLowerCase()}.obsidian/plugins/gryphon/data.json`]) assert.ok(_resolveArgPaths(v, [root]).some((p: string) => own.holds(p)), v);
+  assert.ok(_resolveArgPaths(`${drive}..\\${path.basename(root)}\\.obsidian\\plugins\\gryphon\\data.json`, [root]).some((p: string) => own.holds(p))); assert.ok(own.holds(file));
+}));

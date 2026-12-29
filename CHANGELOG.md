@@ -4,6 +4,49 @@ All notable changes to the Gryphon Obsidian plugin are documented here. Format f
 
 > **Project history:** This plugin was originally developed as **Hermes** through pre-1.0 milestones and was briefly published under that name at v1.0.0. It was renamed to **Gryphon** in 2026-04 to avoid confusion with the unrelated Hermes agentic system. The Gryphon v1.0.0 release is the same code as the Hermes v1.0.0 release with a name change. CHANGELOG entries below referencing "Hermes" reflect what the project was called at the time of those releases.
 
+## [2.14.5] — 2026-12-30
+
+### Security
+
+- **An answer in the chat could send something out as soon as it was shown.**
+  - Problem: Gryphon had Obsidian draw the answers. A picture or a frame in an answer asked its web address for the content at once, without a click, and other plugins' code ran on the answer. A web page or a note from somebody else, read by the assistant, could make it write such an answer, with text from your notes in the address. With Dataview it took less: its inline queries are on by default, and a query that the assistant only repeated could put a value from your notes into a picture's address by itself.
+  - Now: Gryphon draws answers itself. Nothing in an answer loads or runs by itself: a picture and an embedded note are links, a block for another plugin is shown as code, and HTML is shown as text. The address behind a link shows when you point at it, and only web and mail addresses and your own notes can be opened. This also holds for older chats, for thinking and for notices.
+  - `/export` writes the conversation, your own messages included, so that the note loads and runs nothing when you open it, with Dataview or Templater neither.
+  - The price: code in such a note holds invisible signs (U+200B), for example in every `::`, behind the `<` of a tag and before some `=`. `std::string` or `<div>` copied from an exported note doesn't work until you remove them. Copied from the chat, code is as written.
+  - Not covered: a note that the assistant writes with its own file tools is an ordinary note. Obsidian loads the pictures in it, and plugins run what is in it.
+  - Affected: every version up to 2.14.4, with every assistant.
+  - What to do: update. Until then, don't let the assistant read web pages, notes or files from people you don't know. If you do, switch Dataview and Templater off first, Dataview as a whole and not only its JavaScript queries; pictures in an answer still load then. Conversations exported with an older version are ordinary notes and are drawn by Obsidian as before.
+
+- **A vault from somebody else could reach the chats in another vault of yours.**
+  - Problem: Gryphon's folder in such a vault can be a link to the Gryphon folder of another vault on your computer. Gryphon showed the chat from there, sent it to the assistant with your next message, and saved this vault's chat over it.
+  - Now: if Gryphon's folder lies outside the vault, Gryphon asks before your first message, shows where the folder really is, and sends and saves no chat until you say yes. The same goes for a link in place of the settings file alone. It asks once per vault and place. You can take the yes back in the settings, in the list of approved servers.
+  - If you say no and delete the link, restart Obsidian: until then Gryphon neither sends nor saves what it had loaded through it.
+  - Affected: every version up to 2.14.4. If you link the folder yourself, for example to develop, you see the question once.
+
+- **Copies of Gryphon's settings in your vault are closed to the assistant, too.**
+  - Problem: a sync program, a backup, a second settings folder or Obsidian's trash can leave a copy of Gryphon's folder in the vault, with your API keys in it. 2.14.4 closed only the folder in use.
+  - Now: Gryphon treats such a copy like its own folder, and a single copy of its settings file as well.
+  - A folder counts as a copy when Gryphon's files are in it. Your own notes in a folder called Gryphon stay open.
+  - Not covered: a copy in a packed file (zip); one that was renamed to something else than `data….json`; a search over a folder with more than 2,000 folders in it, or over the whole of another vault. The advice stays: delete copies, and replace the keys that are in them. With Claude Code and the other programs, keep no API key in Gryphon.
+- **A very long file path could freeze Obsidian.** The assistant could be led to name a path with hundreds of thousands of characters, and Gryphon's check took seconds to minutes for it. Now it takes a moment.
+- **Some roundabout paths got past the check of Gryphon's folder**, or of its list of approved servers: `..` behind a link in the vault, unusual forms of a `file:` address, and on Linux paths through `/proc`. Gryphon now follows a path link by link, as the system does. A folder of notes that is called `proc` is no longer refused.
+- In chats with an API key, the error of a web search that failed is now marked for the assistant as text from outside, as a web page's already was.
+
+### Fixed
+
+- **Codex with a ChatGPT sign-in answers again.**
+  - Problem: Gryphon started Codex with GPT-5.6 Terra. OpenAI refused that model for a ChatGPT sign-in in our test on 2026-12-29; on 2026-12-25 it still answered.
+  - Now: the model for Codex is GPT-5.6 Luna, a smaller and cheaper one. Tested with Codex 0.145.0; on newer versions we haven't tested it. A saved choice changes by itself, for the fallback too, and Gryphon tells you once. Your chat stays in view; as after every restart, Codex starts a new session and doesn't remember it.
+  - The price: Luna is the only model in Gryphon's list for Codex for now. If you sign in to Codex with an API key, you lose Terra there, although OpenAI's API still has it: Gryphon can't tell the two sign-ins apart yet. 2.14.6 is to bring back a choice.
+  - Not affected: OpenAI with an API key in Gryphon. Terra stays in that list.
+
+### Changed
+
+- Some things in an answer look different now: Mermaid diagrams are shown as their source, and footnotes, links of the form `[text][1]` and headings underlined with `===` or `---` as they are written. Formulas and colours in code are still drawn; a formula that sets colours or styles, opens a link or defines commands is shown as text.
+- A link whose words look like another address than the one behind it usually shows the real one beside them. Pointing at a link always shows it.
+- In exported notes, code inside a quote or a list is written as plain lines, without a frame and colours, and a formula stands as its source. In source mode some code in a line reads `<code>…</code>`. In the chat formulas are drawn as before.
+- Code in an answer has a Copy button of Gryphon's own.
+
 ## [2.14.4] — 2026-12-25
 
 **A security update for everyone who keeps an API key in Gryphon's settings,** and for installs that have Gryphon's check files. (An install from Obsidian's directory doesn't have these files.)

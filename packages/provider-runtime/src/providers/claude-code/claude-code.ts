@@ -29,6 +29,8 @@ import {
   mcpApprovals,
   buildApprovalsStoreDenyGlobs,
   buildOwnFolderDenyGlobs,
+  buildCopyDenyGlobs,
+  ownFolderNames,
   ownFolder,
   ownFolders,
   securityInputsOf,
@@ -466,7 +468,7 @@ class ClaudeCodeProvider {
         let real = dir;
         try { real = fs.realpathSync(dir); } catch { /* not there: by its name */ }
         return [dir, real];
-      }).flatMap((dir) => buildOwnFolderDenyGlobs(this.cwd, dir)))] : [];
+      }).flatMap((dir) => buildOwnFolderDenyGlobs(this.cwd, dir)).concat(buildCopyDenyGlobs(ownFolderNames(this.options.plugin))))] : [];
     // An install from Obsidian's directory has only three files, and never had the check scripts.
     let installWithoutCheckFiles = false;
     if (enableHooks) {

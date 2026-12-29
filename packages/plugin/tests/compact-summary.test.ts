@@ -172,6 +172,25 @@ test("the summary stays with its own chat: another plugin's, or another chat of 
   assert.equal(store.size, 1, "and it still waits for its own");
   sent = []; assert.equal(count((await mine.send("hi")).text, "BLUE-7431"), 1);
 });
+test("a waiting summary belongs to one plugin and to the chat that ends with it", async () => {
+  const store = new Map<string, unknown>(), mine = chat("codex-cli", {}, store);
+  await mine.view._commitCompaction(SUMMARY);
+  const open = (id: string, text: string) => {
+    const other = chat("codex-cli", {}, store, id);
+    other.view._loadChatHistory = () => JSON.parse(JSON.stringify(mine.view.messages).split("BLUE-7431").join(text));
+    other.view._renderMessage = () => null; other.view._ensureLoadMoreHint = () => {}; other.view._restoreChatHistory();
+    return other.view._pendingSummary();
+  };
+  assert.equal(open("gryphon", "BLUE-7431"), SUMMARY);
+  assert.equal(open("another-plugin", "BLUE-7431"), null, "another plugin with the same chat");
+  assert.equal(open("gryphon", "RED-1"), null, "a chat with another summary");
+});
+test("a session name in the settings that isn't a text is dropped on loading", async () => {
+  const c = chat("claude-code", { lastSessionId: { toString: "x" } });
+  c.view._loadChatHistory = () => [{ role: "user", text: "u", source: "llm" }]; c.view._renderMessage = () => null; c.view._ensureLoadMoreHint = () => {};
+  c.view._restoreChatHistory();
+  assert.equal(c.plugin.settings.lastSessionId, null); assert.ok(await c.send("hi"));
+});
 test("a summary somebody put into the chat's file counts only as what is also drawn: a system message with a text", () => {
   const { view } = chat("anthropic-api");
   const u = { role: "user", text: "real", source: "llm" };

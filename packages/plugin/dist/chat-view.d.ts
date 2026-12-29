@@ -213,9 +213,14 @@ interface GryphonPluginLike extends Component {
     manifest?: {
         id: string;
         version: string;
+        dir?: string;
     };
     settings: ChatSettings;
     saveSettings(): Promise<void>;
+    settingsPlaces?(): string[];
+    linkedFolderGone?(): string | null;
+    onLinkedFolderAllowed?(): Promise<void>;
+    ensureProvenanceStore?(): void;
     ensureIpcListening?(timeoutMs: number): Promise<boolean>;
     _resetActiveSessions?(): void;
     _announceProviderChange?(fromPref: string, toPref: string): void;
@@ -1267,6 +1272,14 @@ declare class GryphonChatView extends ItemView {
     _getPromptHistory(): string[];
     _invalidatePromptHistoryCache(): void;
     _setInputFromHistory(text: string): void;
+    /** The real place of Gryphon's folder, or of its settings, when it lies outside this vault and the user hasn't said yes to that. */
+    _linkedFolderWaiting(): string | null;
+    _linkedPlaces(): string[];
+    _chatLoadedFrom: string[] | undefined;
+    /** Where this chat or the settings were loaded from without a yes, when the link has gone or leads elsewhere now. */
+    _linkedFolderGone(): string | null;
+    _linkedFolderAllowed(): Promise<boolean>;
+    _askAboutLinkedFolder(real: string): Promise<boolean>;
     _chatHistoryPath(): string;
     /**
      * Persist local-only messages (plugin-authored — slash commands, system
@@ -1591,7 +1604,7 @@ declare class GryphonChatView extends ItemView {
      * generic "construct-null". CLI kinds construct-null on a missing binary,
      * which is not a key issue, so they keep "construct-null".
      */
-    _refineConstructNullReason(kind: string): "construct-null" | "no-api-key";
+    _refineConstructNullReason(kind: string): "no-api-key" | "construct-null";
     sendMessage(): Promise<void>;
 }
 export { GryphonChatView, filterMessagesForSave, computeContextPct, shouldStartAutoCompact, nextContextWarningState, modelButtonText, modelButtonTitle, _modelOptionsForKind, _providerLabelFor, _separateCanonicalBlocks, _dedupeConsecutiveParagraphs, _collapseSummaryDrafts, _isRateLimitError, _parseRetryAfterSeconds, _replaceNoResponsePlaceholder, };

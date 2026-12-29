@@ -26,6 +26,11 @@ declare function _extractKeyword(regex: unknown): string;
 declare function _globsForCommand(entry: unknown): string[];
 declare function buildApprovalsStoreDenyGlobs(): string[];
 /**
+ * Copies of Gryphon's folder deeper in the vault, under each name the plugin has. Only the files with keys and chats in
+ * them: such a rule can't look into a folder, and a folder of that name can hold the user's own notes.
+ */
+declare function buildCopyDenyGlobs(names: string[]): string[];
+/**
  * Gryphon's own folder, closed for every tool of Claude Code that reads files (2.14.4). Claude Code applies a rule for
  * Read to its searches as well, which a check of single calls can't do; notebooks fall under Edit. The short form starts at the vault, where
  * Claude Code runs; the long one only if the path holds no character that means something in a rule.
@@ -39,4 +44,4 @@ declare function buildOwnFolderDenyGlobs(vaultRoot: string, ownDir: string): str
  * @returns {string[]}        — CC glob rules, empty if nothing active
  */
 declare function buildDisallowedTools(security: Record<string, unknown> | null | undefined): string[];
-export { buildDisallowedTools, buildApprovalsStoreDenyGlobs, buildOwnFolderDenyGlobs, _globsForPath, _globsForCommand, _extractKeyword, CC_GLOBS_FOR_COMMAND_PATTERN, };
+export { buildDisallowedTools, buildApprovalsStoreDenyGlobs, buildOwnFolderDenyGlobs, buildCopyDenyGlobs, _globsForPath, _globsForCommand, _extractKeyword, CC_GLOBS_FOR_COMMAND_PATTERN, };

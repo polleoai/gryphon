@@ -97,6 +97,8 @@ const path = __importStar(require("path"));
 const crypto = __importStar(require("crypto"));
 const tool_aliases_1 = require("./tool-aliases");
 const path_identity_1 = require("./path-identity");
+const path_length_1 = require("./path-length");
+const path_follow_1 = require("./path-follow");
 const safe_read_1 = require("./safe-read");
 const url_1 = require("url");
 const STORE_VERSION = 1;
@@ -600,7 +602,7 @@ function reader(opts = {}) {
 }
 // ── guardrail helpers (used by the attack detector) ───────────────────
 function _norm(p) {
-    return p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    return (0, path_length_1.withoutTail)(p.replace(/\\/g, "/"), "/").toLowerCase();
 }
 /** realpath of the deepest existing ancestor + the not-yet-existing tail. */
 function _realish(p) {
@@ -654,6 +656,8 @@ function _isStorePath(absPath, ctx) {
     if (typeof absPath !== "string" || !absPath)
         return false;
     _spend(ctx);
+    if (absPath === path_follow_1.UNCLEAR)
+        throw new TooLargeToInspect("a path that leads where Gryphon can't follow it");
     // R2-1: three spellings — as given, `..` collapsed lexically (what the
     // writing tool does), and resolved on disk (what the kernel does when a
     // symlink precedes the `..`).
@@ -801,21 +805,28 @@ function _argStrings(input, maxDepth, maxStrings) {
  * are converted; any other `scheme:` value is still resolved as a path
  * (harmless for a real URL, and `ab:/../../…` is a relative path to a tool).
  */
-function _resolveArgPaths(value, bases) {
-    if (/^file:/i.test(value)) {
+function _resolveArgPaths(value, bases, seen = (0, path_follow_1.newSeen)()) {
+    const written = [value]; // always as it stands, too: a program that knows no addresses takes `file:` for a folder
+    const address = (0, path_follow_1.fileAddress)(value);
+    if (address !== null) {
         // Lazy, as before: only `file:` arguments need the url module.
+        // Other programs are less strict about an address than Node is, so what is written there counts in any case.
+        written.push(...(0, path_follow_1.pathsInAddress)(address));
         try {
-            return [(0, url_1.fileURLToPath)(value)];
+            written.push((0, url_1.fileURLToPath)(address));
         }
-        catch {
-            return [];
-        }
+        catch { /* as written */ }
     }
-    if (/^~(?=$|[\\/])/.test(value))
-        return [path.join(os.homedir(), value.slice(1))];
-    if (path.isAbsolute(value))
-        return [value];
-    return bases.map((b) => path.resolve(b, value));
+    return [...new Set(written.flatMap((v) => {
+            if (/^~(?=$|[\\/])/.test(v))
+                return (0, path_follow_1.placesOf)(os.homedir() + v.slice(1), seen);
+            if (path.isAbsolute(v))
+                return (0, path_follow_1.placesOf)(v, seen);
+            // On paper first, then as the disk has it: `link/..` isn't where it seems to be.
+            // Windows: `C:x` is `x` in the folder that drive stands in.
+            const rest = process.platform === "win32" ? v.replace(/^[A-Za-z]:/, "") : v, own = rest === v ? null : (0, path_length_1.openablePath)(v);
+            return bases.flatMap((b) => { const [p, ...ways] = (0, path_follow_1.placesOf)(b + path.sep + rest, seen); return [path.resolve(p), ...ways, ...(own ? [path.resolve(b, own)] : [])]; });
+        }))];
 }
 // Normalize command strings before regex matching. NFKC collapses
 // Unicode compatibility characters (fullwidth `ｒｍ` → ASCII `rm`),
@@ -835,13 +846,22 @@ function _fileToolVerdict(input, cwd, opts) {
         if (walked.truncated)
             return `Arguments:       too large to inspect`;
     }
-    const rootBases = cwd ? [cwd] : [];
+    const rootBases = cwd ? [cwd] : [], seen = (0, path_follow_1.newSeen)();
     const baseSet = new Set(rootBases);
+    // An address that can't be read for certain: another program may open anything with it.
+    for (const [key, value] of walked.pairs)
+        if (PATH_ARG_RE.test(key) || BASE_ARG_RE.test(key)) {
+            for (const v of Array.isArray(value) ? value : [value]) {
+                const address = (0, path_follow_1.fileAddress)(v);
+                if (address !== null && !(0, path_follow_1.readableAddress)(address))
+                    return `Target path:     ${v}`;
+            }
+        }
     for (const [key, value] of walked.pairs) {
         if (!BASE_ARG_RE.test(key))
             continue;
         for (const v of Array.isArray(value) ? value : [value])
-            for (const b of _resolveArgPaths(v, rootBases))
+            for (const b of _resolveArgPaths(v, rootBases, seen))
                 baseSet.add(b);
     }
     if (baseSet.size > MAX_BASES)
@@ -852,7 +872,8 @@ function _fileToolVerdict(input, cwd, opts) {
         if (PATH_ARG_RE.test(key)) {
             for (const v of Array.isArray(value) ? value : [value]) {
                 try {
-                    if (_resolveArgPaths(v, bases).some((abs) => _isStorePath(abs, ctx)))
+                    // Some programs drop the spaces around a path.
+                    if ([...new Set([v, v.trim()])].some((x) => x && _resolveArgPaths(x, bases, seen).some((abs) => _isStorePath(abs, ctx))))
                         return `Target path:     ${v}`;
                 }
                 catch (e) {

@@ -38,6 +38,7 @@ exports.CC_GLOBS_FOR_COMMAND_PATTERN = void 0;
 exports.buildDisallowedTools = buildDisallowedTools;
 exports.buildApprovalsStoreDenyGlobs = buildApprovalsStoreDenyGlobs;
 exports.buildOwnFolderDenyGlobs = buildOwnFolderDenyGlobs;
+exports.buildCopyDenyGlobs = buildCopyDenyGlobs;
 exports._globsForPath = _globsForPath;
 exports._globsForCommand = _globsForCommand;
 exports._extractKeyword = _extractKeyword;
@@ -517,6 +518,15 @@ function buildApprovalsStoreDenyGlobs() {
         out.push(`Write(${f}/**)`, `Edit(${f}/**)`);
     return out;
 }
+/** A sign with a meaning in such a rule becomes "?", any one character: the rule still names this folder. */
+const _plainInRule = (p) => p.replace(/[()[\]{}*!\\]/g, "?");
+/**
+ * Copies of Gryphon's folder deeper in the vault, under each name the plugin has. Only the files with keys and chats in
+ * them: such a rule can't look into a folder, and a folder of that name can hold the user's own notes.
+ */
+function buildCopyDenyGlobs(names) {
+    return names.flatMap((n) => ["data", "chat-history"].flatMap((f) => ["Read", "Edit"].map((t) => `${t}(./**/plugins/${_plainInRule(n)}/${f}*.json*)`)));
+}
 /**
  * Gryphon's own folder, closed for every tool of Claude Code that reads files (2.14.4). Claude Code applies a rule for
  * Read to its searches as well, which a check of single calls can't do; notebooks fall under Edit. The short form starts at the vault, where
@@ -527,7 +537,7 @@ function buildOwnFolderDenyGlobs(vaultRoot, ownDir) {
     const rel = slashes(path.relative(vaultRoot, ownDir)), abs = slashes(ownDir).replace(/^([A-Za-z]):/, (_m, d) => `/${d.toLowerCase()}`);
     const out = [], close = (p) => out.push(`Read(${p}/**)`, `Edit(${p}/**)`);
     if (rel && !rel.startsWith("..") && !path.isAbsolute(rel))
-        close(`./${rel}`);
+        close(`./${_plainInRule(rel)}`);
     if (!/[()[\]{}*?!\\]/.test(abs))
         close(`/${abs}`);
     return out;

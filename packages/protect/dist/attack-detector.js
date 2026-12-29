@@ -65,6 +65,7 @@ Object.defineProperty(exports, "ANTIGRAVITY_READS", { enumerable: true, get: fun
 Object.defineProperty(exports, "TOOL_ALIASES", { enumerable: true, get: function () { return tool_aliases_1.TOOL_ALIASES; } });
 const path_identity_1 = require("./path-identity");
 const own_folder_1 = require("./own-folder");
+const path_follow_1 = require("./path-follow");
 const security_settings_store_1 = require("./security-settings-store");
 /**
  * Per-pattern de-duplication so a user with one broken regex doesn't
@@ -323,12 +324,13 @@ function _ownFolderVerdict(tool, canonical, input, ctx) {
         return null;
     const searches = _searches(tool, canonical), own = (0, own_folder_1.ownFolder)(ctx), reads = canonical === "Read" || searches || _readOnlyToolName(tool);
     // Where relative paths can start: the vault, the assistant's folder, and every folder the call names under another key.
-    const starts = [vaultRoot, ...(hookCwd ? [hookCwd] : [])], folders = new Map(); // folder → the keys it stands under
+    const seen = (0, path_follow_1.newSeen)(), starts = [vaultRoot, ...(hookCwd ? [hookCwd] : [])], folders = new Map(); // folder → the keys it stands under
     for (const { key, v } of named) {
         if (_outOfTime())
             return tooMany();
-        const at = (0, mcp_approvals_1._resolveArgPaths)(v, [vaultRoot]);
-        if ((/^file:/i.test(v) && !at.length) || _otherProcess(v))
+        const at = (0, mcp_approvals_1._resolveArgPaths)(v, [vaultRoot], seen);
+        const address = (0, path_follow_1.fileAddress)(v);
+        if ((address !== null && !(0, path_follow_1.readableAddress)(address)) || _otherProcess(address ?? v))
             return refused(v); // an address that can't be read as a path: what the tool would open can't be known here
         for (const p of at) {
             try {
@@ -341,7 +343,7 @@ function _ownFolderVerdict(tool, canonical, input, ctx) {
     const paths = new Map(); // path → named as a place
     for (const { key, v, place } of named) {
         const from = [...starts, ...[...folders].filter(([, keys]) => keys.size > 1 || !keys.has(key)).map(([p]) => p)];
-        for (const p of (0, mcp_approvals_1._resolveArgPaths)(v, from))
+        for (const p of (0, mcp_approvals_1._resolveArgPaths)(v, from, seen))
             paths.set(p, place || paths.get(p) === true);
         if (paths.size > 16 * MAX_UNKNOWN_TOOL_PATHS)
             return tooMany();
@@ -363,10 +365,33 @@ function _ownFolderVerdict(tool, canonical, input, ctx) {
     return asks;
 }
 /**
- * `/proc/self/cwd` is another folder for the tool than for this check. Looked for as the path is written, since a later
- * `..` starts from the folder behind it; a relative path gets there only through `..`.
+ * `/proc/self/cwd` is another folder for the tool than for this check, and so are `root`, `fd` and `task` there. The
+ * parts are followed one by one, since a later `..` starts from the folder behind such a name. A relative path gets to
+ * `/proc` only by going up past where it starts; a folder of notes that is called `proc` is an ordinary folder. Links on
+ * the way are followed in path-follow.ts. Where a path with `..` starts isn't always known here (an address, a link, the
+ * tool's own folder), so in such a one the bare name is enough, as in 2.14.4.
  */
-const _otherProcess = (p) => (/^\s*\//.test(p) || p.includes("..")) && /(?:^|\/)proc\/[^/]+\/(?:cwd|root|fd|task)(?:\/|$)/.test(p.replace(/\/(?:\.?\/)+/g, "/")) || /^\/proc\/[^/]+\/(?:cwd|root|fd|task)(?:\/|$)/.test(path.posix.normalize(p));
+function _otherProcess(written) {
+    const p = written.trimStart(), parts = p.split("/");
+    if (parts.includes("..") && /(?:^|\/)proc\/[^/]+\/(?:cwd|root|fd|task)(?:\/|$)/.test(p.replace(/\/(?:\.?\/)+/g, "/")))
+        return true;
+    let top = p.startsWith("/");
+    const at = [];
+    for (const part of parts) {
+        if (part === "" || part === ".")
+            continue;
+        if (part === "..") {
+            if (!at.length)
+                top = true;
+            at.pop();
+            continue;
+        }
+        at.push(part);
+        if (top && at.length === 3 && at[0] === "proc" && /^(?:cwd|root|fd|task)$/.test(part))
+            return true;
+    }
+    return false;
+}
 /** Texts among a tool's arguments that could be a path under a key of any name; content, queries and commands aren't. */
 const TEXT_KEYS = new Set(["query", "q", "pattern", "regex", "prompt", "command", "cmd", "title", "script", "code", "message", "instructions"]);
 const LEAVE_OUT = new Set(["exclude", "excludes", "excluded", "excluding", "ignore", "ignores", "ignored", "skip", "skipped", "omit", "except", "without"]);
@@ -377,17 +402,19 @@ function _shortTexts(input) {
         if (depth > 64 || out.length > MAX_UNKNOWN_TOOL_PATHS || _leavesOut(key))
             return;
         if (typeof raw === "string") {
-            const v = raw.trim();
-            if (!/[\\/.]/.test(v) || v.length > 65536 || v.includes("\n") || _words(key).some((w) => TEXT_KEYS.has(w) || CONTENT_WORDS.has(w)))
-                return;
-            // A long list is data, a table's rows: there only what names a plugin's folder, its settings, or an address counts.
-            let plain = v;
-            try {
-                plain = decodeURIComponent(v);
+            const address = (0, path_follow_1.fileAddress)(raw), plainText = raw.trim();
+            for (const v of address !== null && address !== plainText ? [address, plainText] : [plainText]) {
+                if (!/[\\/.]/.test(v) || v.length > 65536 || v.includes("\n") || _words(key).some((w) => TEXT_KEYS.has(w) || CONTENT_WORDS.has(w)))
+                    continue;
+                // A long list is data, a table's rows: there only what names a plugin's folder, its settings, or an address counts.
+                let plain = v;
+                try {
+                    plain = decodeURIComponent(v);
+                }
+                catch { /* as it is */ }
+                if ((out.length < 256 && v.length <= 1024) || /plugins|data\.json|^file:|^\/+(?:\.\/+)*proc\//i.test(plain))
+                    out.push({ key, v });
             }
-            catch { /* as it is */ }
-            if ((out.length < 256 && v.length <= 1024) || /plugins|data\.json|^file:|^\/+(?:\.\/+)*proc\//i.test(plain))
-                out.push({ key, v });
             return;
         }
         if (Array.isArray(raw)) {

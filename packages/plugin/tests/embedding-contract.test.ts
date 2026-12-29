@@ -84,6 +84,27 @@ test("_activateProvider skips _announceProviderChange when preference is unchang
   assert.equal(announced, 0, "no announce when the provider did not actually change");
 });
 
+test("_activateProvider gives the new provider a model of its own, as the settings page does", async () => {
+  // Codex is chosen and has its own model saved; its program isn't found, so the welcome panel offers these two.
+  for (const saved of ["gpt-5.6-luna", "gpt-5.6-terra", "gpt-6.1-sol"]) for (const to of ["claude-code", "anthropic-api"]) {
+    const view = Object.create(GryphonChatView.prototype);
+    let written = null;
+    const plugin = view.plugin = {
+      settings: { providerPreference: "codex-cli", model: saved, anthropicApiKey: "sk-test-stub" },
+      saveSettings: async () => { written = plugin.settings.model; },
+      _resetActiveSessions: () => {},
+    };
+    await view._activateProvider(to);
+    assert.match(plugin.settings.model, /^claude-/, `${saved} -> ${to}`);
+    assert.equal(written, plugin.settings.model, "saved with it");
+  }
+  // A Claude model somebody chose stays.
+  const view = Object.create(GryphonChatView.prototype);
+  view.plugin = { settings: { providerPreference: "auto", model: "claude-opus-5-5" }, saveSettings: async () => {}, _resetActiveSessions: () => {} };
+  await view._activateProvider("claude-code");
+  assert.equal(view.plugin.settings.model, "claude-opus-5-5");
+});
+
 test("constructor warns loudly when a REQUIRED host method is missing", () => {
   const origError = console.error;
   const errors = [];

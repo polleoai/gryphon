@@ -116,13 +116,9 @@ async function executeTool(name, input, ctx) {
     catch (e) {
         // Last-resort guard. A throwing tool would otherwise crash the loop.
         console.error(`[gryphon/sdk] Tool '${name}' threw:`, e);
-        return {
-            content: [{
-                    type: "text",
-                    text: `Error executing ${name}: ${e.message || String(e)}`,
-                }],
-            isError: true,
-        };
+        // It can quote what came from outside: a reply that isn't JSON stands in the error about it.
+        const text = `Error executing ${name}: ${String(e?.message || e).slice(0, 300)}`;
+        return _framed(name, input, { content: [{ type: "text", text }], isError: true, fromOutside: true });
     }
 }
 /**

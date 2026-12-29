@@ -34,7 +34,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.OWN_FOLDER_REFUSAL = void 0;
+exports.OWN_FOLDER_REFUSAL = exports.ownFolderNames = void 0;
 exports.ownFolder = ownFolder;
 exports.ownFolders = ownFolders;
 exports.plainWindowsName = plainWindowsName;
@@ -49,8 +49,12 @@ exports.plainWindowsName = plainWindowsName;
 const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
 const path_identity_1 = require("./path-identity");
+const path_length_1 = require("./path-length");
 const CONFIG_DIR = `.obsidian`;
 const MAX_ENTRIES = 2000;
+const MAX_SETTINGS_BYTES = 2_000_000;
+/** The longest path of a folder that a system opens. */
+const MAX_FOLDER = process.platform === "win32" ? 32_767 : 4096;
 const OWN_FOLDER_REFUSAL = "Gryphon's own folder is closed to the assistant, because the API keys are stored there. " +
     "Don't try another way to open it. The user can change Gryphon's settings in Obsidian: Settings → Gryphon. " +
     "To search other places beside it, name a narrower folder.";
@@ -63,19 +67,23 @@ function plainWindowsName(p) {
     return p.split(/([\\/]+)/).map((part, i) => {
         if (i % 2 || /^\.{1,2}$/.test(part) || /^[A-Za-z]:$/.test(part))
             return part;
-        return part.replace(/:.*$/s, "").replace(/[. ]+$/, "") || part;
+        return (0, path_length_1.withoutTail)(part.split(":", 1)[0], ". ") || part;
     }).join("");
 }
 const _variants = (p) => (process.platform === "win32" ? [...new Set([p, plainWindowsName(p)])] : [p]);
-const _name = (p) => path.normalize(p).normalize("NFC").toLowerCase().replace(/[\\/]+$/, "");
-function _names(p) {
-    const out = [_name(p)];
+const _name = (p) => (0, path_length_1.withoutTail)(path.normalize(p).normalize("NFC").toLowerCase(), "\\/");
+/** The path, and the one its links lead to. */
+function _ways(p) {
+    const out = [path.normalize(p)];
     try {
-        out.push(_name(fs.realpathSync(p)));
+        const real = fs.realpathSync(p);
+        if (real !== out[0])
+            out.push(real);
     }
     catch { /* not there: by its name alone */ }
     return out;
 }
+const _names = (p) => _ways(p).map(_name);
 const _under = (p, dir) => p === dir || p.startsWith(dir + path.sep);
 function _entries(dir) { try {
     return fs.readdirSync(dir).slice(0, MAX_ENTRIES);
@@ -84,7 +92,110 @@ catch {
     return [];
 } }
 const _present = (xs) => new Set(xs.filter((x) => !!x));
-/** The folders that are Gryphon's: where Obsidian loaded the running plugin from, its usual place, and Gryphon's own usual one. */
+/** What the folder may be called: Gryphon's own name, and the id of the plugin it runs in. */
+const _ids = (host) => [...new Set(["gryphon", ...(typeof host?.manifest?.id === "string" && host.manifest.id ? [host.manifest.id] : [])])];
+exports.ownFolderNames = _ids;
+/** The folders in `dir`. Remembered while `dir` stays as it is: the trash can hold thousands, and every call asks. */
+const _listed = new Map();
+function _directories(dir) {
+    try {
+        const at = fs.statSync(dir).mtimeMs, known = _listed.get(dir);
+        if (known && known.at === at)
+            return known.names;
+        const names = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() || e.isSymbolicLink()).map((e) => e.name);
+        if (_listed.size > 20_000)
+            _listed.clear();
+        if (Date.now() - at > 5000)
+            _listed.set(dir, { at, names }); // a folder changed just now can change again within the same tick
+        return names;
+    }
+    catch {
+        return [];
+    }
+}
+/** Whether a folder with Gryphon's name is a copy of Gryphon's: by the files in it. A folder of notes about Gryphon isn't. */
+function _isGryphons(dir, ids) {
+    let files;
+    try {
+        files = fs.readdirSync(dir);
+    }
+    catch {
+        return false;
+    }
+    // Settings under another name (`data-PC.json`) are known by what is in them: `data-model.json` can be the user's own.
+    return files.some((n) => /^(?:data\.json|chat-history.*\.json)/i.test(n)) || (files.includes("manifest.json") && ids.includes(_manifestId(dir)));
+}
+function _manifestId(dir) { try {
+    return String(JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")).id);
+}
+catch {
+    return "";
+} }
+/**
+ * Copies of Gryphon's folder in the vault: a sync program, a backup, a second settings folder (`.obsidian-mobile`) or the
+ * trash leave them there, with the keys in them. Looked for where those put them: in hidden folders of the vault and in
+ * those named after Obsidian, one level deeper in the trash. What lies deeper is known by its name and contents (`holds`).
+ */
+function _copies(vaultRoot, ids) {
+    const out = [];
+    const places = _directories(vaultRoot).filter((n) => n.startsWith(".") || /obsidian/i.test(n)).slice(0, MAX_ENTRIES).map((n) => path.join(vaultRoot, n));
+    for (const place of [...places])
+        if (/^\.?trash/i.test(path.basename(place)))
+            places.push(..._directories(place).slice(0, MAX_ENTRIES).map((n) => path.join(place, n)));
+    for (const place of places)
+        for (const parent of [path.join(place, "plugins"), place]) {
+            for (const n of _directories(parent)) {
+                const near = ids.filter((x) => n.toLowerCase().startsWith(x.toLowerCase()));
+                if (!near.length)
+                    continue;
+                const dir = path.join(parent, n);
+                if (near.some((x) => n.toLowerCase() === x.toLowerCase()) ? _isGryphons(dir, ids) : near.includes(_manifestId(dir)))
+                    out.push(dir); // `gryphon 2`, but not `gryphon-themes`
+            }
+        }
+    return out;
+}
+/** `data`, and `.json` somewhere behind it. Not as one pattern: that takes the square of the length of "datadatadata…". */
+function _settingsName(file) {
+    const name = path.basename(file).toLowerCase(), at = name.indexOf("data");
+    return at >= 0 && name.includes(".json", at + 4) && !file.toLowerCase().endsWith(".md");
+}
+/** Read once while a file stays as it is: a search asks about every one, and data files can be large. */
+const _read = new Map();
+/** Whether a file is a copy of Gryphon's settings under any name a sync program or a backup gives it, or a link to one. */
+function _isSettingsCopy(file) {
+    let fd = -1;
+    try {
+        if (!_settingsName(file) && !(fs.lstatSync(file).isSymbolicLink() && _settingsName(fs.realpathSync(file))))
+            return false;
+        const st = fs.statSync(file);
+        if (!st.isFile())
+            return false;
+        const known = _read.get(file);
+        if (known && known.at === st.ctimeMs && known.size === st.size)
+            return known.copy;
+        fd = fs.openSync(file, "r");
+        const room = Buffer.allocUnsafe(Math.min(st.size, MAX_SETTINGS_BYTES)), text = room.subarray(0, fs.readSync(fd, room, 0, room.length, 0)); // bytes: making text of them takes ten times as long
+        const copy = text.includes('"anthropicApiKey"') && text.includes('"braveSearchApiKey"');
+        if (_read.size > 20_000)
+            _read.clear();
+        if (Date.now() - st.ctimeMs > 5000)
+            _read.set(file, { at: st.ctimeMs, size: st.size, copy }); // as in _directories
+        return copy;
+    }
+    catch {
+        return false;
+    }
+    finally {
+        if (fd >= 0) {
+            try {
+                fs.closeSync(fd);
+            }
+            catch { /* closed */ }
+        }
+    }
+}
+/** The folders that are Gryphon's: where Obsidian loaded the running plugin from, its usual place, Gryphon's own usual one, and copies of them. */
 function ownFolders(vaultRoot, plugin) {
     const host = plugin;
     const out = new Set([path.join(vaultRoot, CONFIG_DIR, "plugins", "gryphon")]);
@@ -96,6 +207,8 @@ function ownFolders(vaultRoot, plugin) {
     // `dir` is the folder as it is called on the disk, relative to the vault: unpacked by hand it can have any name.
     if (typeof dir === "string" && dir)
         out.add(path.resolve(vaultRoot, dir));
+    for (const c of _copies(vaultRoot, _ids(host)))
+        out.add(c);
     try {
         const own = host && typeof host.absolutePluginDir === "function" ? host.absolutePluginDir() : null;
         if (own)
@@ -122,13 +235,57 @@ function ownFolder(ctx) {
     const others = [...new Set(dirs.map((d) => path.dirname(d)))].flatMap((d) => _entries(d).map((n) => path.join(d, n, "data.json"))).filter((f) => fs.existsSync(f));
     const otherIds = _present(others.map(path_identity_1.fileId)), otherNames = new Set(others.flatMap(_names));
     const otherDirIds = _present(others.map((f) => (0, path_identity_1.fileId)(path.dirname(f)))), otherDirNames = new Set(others.flatMap((f) => _names(path.dirname(f))));
+    // `…/plugins/gryphon/` in this vault however deep, and in the settings folder of any other vault, with Gryphon's files in it.
+    const ids = _ids(ctx && ctx.plugin), lower = ids.map((id) => id.normalize("NFC").toLowerCase()), known = new Map();
+    const inVault = (n) => [...rootNames].some((r) => n !== r && _under(n, r));
+    const isCopy = (p) => {
+        const parts = path.normalize(p).split(path.sep), low = parts.map((x) => x.normalize("NFC").toLowerCase());
+        let length = parts.join(path.sep).length;
+        for (let i = parts.length - 1; i > 0; length -= parts[i].length + 1, i--) {
+            if (length > MAX_FOLDER)
+                continue; // no system opens it, and a path can name Gryphon's folder thousands of times
+            if (!lower.includes(low[i]) || low[i - 1] !== "plugins" || !(inVault(_name(p)) || (i > 1 && low[i - 2].includes("obsidian"))))
+                continue;
+            const dir = parts.slice(0, i + 1).join(path.sep);
+            if (!known.has(dir))
+                known.set(dir, _isGryphons(dir, ids));
+            if (known.get(dir))
+                return true;
+        }
+        return false;
+    };
+    /** A copy somewhere under a folder that is to be searched. A look at up to 2,000 folders; what lies beyond stays open. */
+    const copyBelow = (top) => {
+        const queue = [top];
+        for (let i = 0; i < queue.length && i < MAX_ENTRIES; i++) {
+            let entries;
+            try {
+                entries = fs.readdirSync(queue[i], { withFileTypes: true });
+            }
+            catch {
+                continue;
+            }
+            for (const e of entries) {
+                const full = path.join(queue[i], e.name);
+                if (e.isDirectory()) {
+                    if (isCopy(full))
+                        return true;
+                    if (e.name !== "node_modules" && e.name !== ".git")
+                        queue.push(full);
+                }
+                else if (e.isFile() && _isSettingsCopy(full))
+                    return true;
+            }
+        }
+        return false;
+    };
     const holds = (p) => _variants(p).some((v) => {
         if (dirIds.size && (0, path_identity_1.isWithinIds)(v, dirIds))
             return true;
         const id = (0, path_identity_1.fileId)(v);
         if (id && fileIds.has(id))
             return true;
-        return _names(v).some((n) => dirNames.some((d) => _under(n, d)));
+        return _ways(v).some((w) => { const n = _name(w); return dirNames.some((d) => _under(n, d)) || isCopy(w); }) || _isSettingsCopy(v);
     });
     const is = (p, ids, names) => _variants(p).some((v) => {
         const id = (0, path_identity_1.fileId)(v);
@@ -136,14 +293,22 @@ function ownFolder(ctx) {
     });
     return {
         holds,
-        above: (p) => is(p, betweenIds, betweenNames) && !_names(p).some((n) => rootNames.has(n)),
+        above: (written) => _variants(written).some((p) => {
+            const names = _names(p);
+            if (names.some((n) => rootNames.has(n)))
+                return false;
+            if (names.some(inVault))
+                return is(p, betweenIds, betweenNames) || copyBelow(p);
+            // Another vault: its settings folder and the plugins in it. A search over all of that vault stays possible.
+            return _ways(p).some((w) => ids.some((id) => isCopy(path.join(w, id)) || isCopy(path.join(w, "plugins", id))));
+        }),
         otherSettings: (p) => is(p, otherIds, otherNames) && !holds(p),
         otherFolder: (p) => is(p, otherDirIds, otherDirNames) && !holds(p),
         leavesOut: (full, isDirectory) => {
             const id = (0, path_identity_1.fileId)(full);
             if (isDirectory)
-                return id ? dirIds.has(id) : dirNames.includes(_name(full));
-            return id ? fileIds.has(id) || otherIds.has(id) : otherNames.has(_name(full));
+                return (id ? dirIds.has(id) : dirNames.includes(_name(full))) || isCopy(full);
+            return (id ? fileIds.has(id) || otherIds.has(id) : otherNames.has(_name(full))) || _isSettingsCopy(full);
         },
     };
 }

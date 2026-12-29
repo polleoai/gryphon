@@ -374,7 +374,8 @@ chat message or Claude invokes a network-using tool in response.
 \`{vault}/.obsidian/plugins/gryphon/data.json\` and is sent only as an
 \`x-api-key\` header to \`api.anthropic.com\` in Anthropic API mode. Gryphon doesn't
 log or export it. In chats with an API key, the assistant's file tools can't open
-that folder (since 2.14.4). If you use a program as the assistant (Claude Code,
+that folder (since 2.14.4), or copies of it that a sync program, a backup or the
+trash left in the vault (since 2.14.5). If you use a program as the assistant (Claude Code,
 Codex, Antigravity, Gemini CLI) or MCP servers, keep no key in Gryphon: for them
 the folder isn't fully closed. Gemini CLI needs a Google key: give it as the
 environment variable \`GOOGLE_API_KEY\`.
@@ -383,6 +384,22 @@ environment variable \`GOOGLE_API_KEY\`.
 locally-installed \`claude\` CLI (Claude Code mode) only when Claude invokes a
 file or shell tool during an active conversation. Outside an active
 turn, the plugin is inert.
+
+**Answers load nothing by themselves** (since 2.14.5). A picture or an embedded note
+in an answer is a link, blocks for other plugins (Mermaid, Dataview) are shown as
+code, and a web address is opened only when you click it. A note made with
+\`/export\` loads and runs nothing either. For that, code in it
+holds invisible signs (U+200B), for example in every \`::\` and behind the \`<\` of a
+tag: \`std::string\` or \`<div>\` copied from an exported note doesn't work until you
+remove them. Copied from the chat, code is as written.
+Formulas stand there as their source, and code in a list or a quote as plain lines. A note that the assistant writes with its
+own file tools is an ordinary note: Obsidian and your plugins load and run what
+is in it.
+
+**A linked Gryphon folder is asked about** (since 2.14.5). If Gryphon's folder in this
+vault, or its settings file, is a link to a place outside the vault, Gryphon
+asks once before it sends or saves anything. Say yes only if you made the link. If
+you say no and delete the link, restart Obsidian.
 
 **Chat history** persists locally:
 - \`{vault}/.obsidian/plugins/gryphon/chat-history.json\` — Gryphon-owned

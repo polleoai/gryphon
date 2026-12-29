@@ -63,6 +63,8 @@ function makeFakeView(historyPath) {
     GryphonChatView.prototype._loadChatHistory.bind(stub);
   stub._doSaveChatHistory =
     GryphonChatView.prototype._doSaveChatHistory.bind(stub);
+  // Loading and saving ask first whether Gryphon's folder is a link out of the vault (2.14.5): the real checks.
+  for (const m of ["_linkedFolderWaiting", "_linkedPlaces", "_linkedFolderGone"]) stub[m] = GryphonChatView.prototype[m].bind(stub);
   return stub;
 }
 

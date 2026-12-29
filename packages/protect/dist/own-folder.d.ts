@@ -16,11 +16,28 @@ interface OwnFolder {
  * Node looks for such a name as it is written and finds nothing; other programs get the file.
  */
 declare function plainWindowsName(p: string): string;
-/** The folders that are Gryphon's: where Obsidian loaded the running plugin from, its usual place, and Gryphon's own usual one. */
+type HostLike = {
+    absolutePluginDir?: () => string | null;
+    manifest?: {
+        id?: string;
+        dir?: string;
+    };
+    app?: {
+        vault?: {
+            configDir?: string;
+            adapter?: {
+                basePath?: string;
+            };
+        };
+    };
+};
+/** What the folder may be called: Gryphon's own name, and the id of the plugin it runs in. */
+declare const _ids: (host: HostLike | null | undefined) => string[];
+/** The folders that are Gryphon's: where Obsidian loaded the running plugin from, its usual place, Gryphon's own usual one, and copies of them. */
 declare function ownFolders(vaultRoot: string, plugin: unknown): string[];
 declare function ownFolder(ctx: {
     vaultRoot?: unknown;
     plugin?: unknown;
 } | null | undefined): OwnFolder;
-export { ownFolder, ownFolders, plainWindowsName, OWN_FOLDER_REFUSAL };
+export { ownFolder, ownFolders, _ids as ownFolderNames, plainWindowsName, OWN_FOLDER_REFUSAL };
 export type { OwnFolder };

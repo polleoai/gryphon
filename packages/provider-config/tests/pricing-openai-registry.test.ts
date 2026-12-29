@@ -27,7 +27,8 @@ test("DEFAULT_MODEL is gpt-6.1-sol", () => {
 });
 
 test("CODEX_CLI_SUPPORTED_MODELS subset matches prior surface", () => {
-  assert.ok(openai.CODEX_CLI_SUPPORTED_MODELS.has("gpt-5.6-terra"));
+  // Refused for ChatGPT sign-ins (2026-12-29); it was the Codex default until 2.14.4.
+  assert.equal(openai.CODEX_CLI_SUPPORTED_MODELS.has("gpt-5.6-terra"), false);
   assert.ok(openai.CODEX_CLI_SUPPORTED_MODELS.has("gpt-5.6-luna"));
   // Out of Codex 0.145's catalog (2026-11-16).
   assert.equal(openai.CODEX_CLI_SUPPORTED_MODELS.has("gpt-5.5"), false);
@@ -52,6 +53,37 @@ test("getCodexCliModelDropdownOptions is subset of full dropdown", () => {
   const codexOpts = openai.getCodexCliModelDropdownOptions();
   for (const o of codexOpts) {
     assert.ok(openai.CODEX_CLI_SUPPORTED_MODELS.has(o.id), `${o.id} should be in CODEX_CLI subset`);
+  }
+});
+
+test("Codex's menu has the model Codex starts with, and the API's menu doesn't gain it", () => {
+  const codex = openai.getCodexCliModelDropdownOptions().map((o) => o.id);
+  assert.deepEqual(codex, ["gpt-5.6-luna"]);
+  assert.ok(codex.includes(openai.CODEX_CLI_DEFAULT_MODEL), "the default is one the user can see");
+  const api = openai.getModelDropdownOptions().map((o) => o.id);
+  assert.deepEqual(api, ["gpt-6-astra", "gpt-6.1-sol", "gpt-6-luna", "gpt-5.6-terra"], "the API still serves Terra");
+});
+
+test("no menu says any more that Terra works with the Codex sign-in; Luna's says it", () => {
+  const all = [...openai.getModelDropdownOptions(), ...openai.getCodexCliModelDropdownOptions()];
+  assert.ok(!/codex/i.test(all.find((o) => o.id === "gpt-5.6-terra").label), "Terra's words");
+  assert.ok(/codex/i.test(all.find((o) => o.id === "gpt-5.6-luna").label), "Luna's words");
+});
+
+test("a retired id that becomes Terra for the API ends at Luna for Codex", () => {
+  // A program that embeds Gryphon may run this table at load and save the result.
+  const { retiredModelSuccessor } = require("../src/registry");
+  for (const id of ["gpt-5.4-mini", "o4-mini", "gpt-5-mini"]) {
+    assert.equal(retiredModelSuccessor(id), "gpt-5.6-terra", id);
+    assert.equal(openai.coerceToCodexCliModel(retiredModelSuccessor(id)), "gpt-5.6-luna", id);
+    assert.equal(openai.coerceToCodexCliModel(id), "gpt-5.6-luna", id);
+  }
+});
+
+test("whatever model is saved, Codex is started with one it accepts", () => {
+  // Terra saved by an earlier version, and Luna's own successor after the change at start (gpt-6-luna), too.
+  for (const saved of ["gpt-5.6-terra", "gpt-6-luna", "gpt-6.1-sol", "gpt-6-astra", "gpt-5.6-luna", "sonnet", "gemini-3.7-flash", "gpt-future-9", "", null, undefined]) {
+    assert.equal(openai.coerceToCodexCliModel(saved), "gpt-5.6-luna", String(saved));
   }
 });
 

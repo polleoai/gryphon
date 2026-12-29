@@ -79,6 +79,7 @@ import * as pathUtils from "./path-utils";
 import * as permissionGate from "./permission-gate";
 import * as constants from "./constants";
 import * as mcpApprovals from "./mcp-approvals";
+import * as linkedFolder from "./linked-folder";
 import * as storeGuard from "./store-guard";
 import { patchTargets } from "./tool-aliases";
 import * as securitySettings from "./security-settings-store";
@@ -104,6 +105,7 @@ export {
   permissionGate,
   constants,
   mcpApprovals,
+  linkedFolder,
   securitySettings,
   storeGuard,
   // The unified consumer factory — build a protection context for a host
@@ -120,8 +122,9 @@ export const PermissionIPCServer = permissionIpcServer.PermissionIPCServer;
 export const defaultSocketPath = permissionIpcServer.defaultSocketPath;
 export const ProvenanceStore = provenanceStore.ProvenanceStore;
 export { readOwnFile } from "./safe-read";
-export { ownFolder, ownFolders, plainWindowsName, OWN_FOLDER_REFUSAL } from "./own-folder";
+export { ownFolder, ownFolders, ownFolderNames, plainWindowsName, OWN_FOLDER_REFUSAL } from "./own-folder";
 export const buildOwnFolderDenyGlobs = ccDisallowTranslator.buildOwnFolderDenyGlobs;
+export const buildCopyDenyGlobs = ccDisallowTranslator.buildCopyDenyGlobs;
 export const sweepGryphonOrphans = tmpfileSweeper.sweepGryphonOrphans;
 export const buildDisallowedTools = ccDisallowTranslator.buildDisallowedTools;
 export const buildApprovalsStoreDenyGlobs = ccDisallowTranslator.buildApprovalsStoreDenyGlobs;

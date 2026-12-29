@@ -92,3 +92,66 @@ test("#47 the cheaper Claude moves load silently (owner ruling A)", async () => 
 test("#47 no settings file at all loads silently", async () => {
   assert.equal((await load({ data: null })).notices.length, 0);
 });
+
+// The settings files in this fixture were written by the published 2.14.4 code itself.
+const SAVED = require("./fixtures/settings-saved-by-2.14.4.json");
+const LUNA = "gpt-5.6-luna", TERRA = "gpt-5.6-terra";
+
+test("Codex: settings saved by 2.14.4 move to Luna, with one short notice, and stay there", async () => {
+  // chosen on the settings page; o4-/5.4-mini moved to Terra; gpt-5.5 moved to 6.1 Sol; the page never opened. All of them ran on Terra.
+  for (const [name, before] of [["chosen", TERRA], ["old", TERRA], ["sol", "gpt-6.1-sol"], ["never", "claude-sonnet-5-5"]]) {
+    const disk = { data: SAVED[name] };
+    assert.equal(disk.data.model, before, `${name}: the fixture is what it says`);
+    const first = await load(disk);
+    assert.equal(first.plugin.settings.model, LUNA, name);
+    assert.equal(disk.data.model, LUNA, `${name}: saved`);
+    assert.equal(first.notices.length, 1, `${name}: ${first.notices.join(" / ")}`);
+    assert.ok(/Codex now uses GPT-5\.6 Luna/.test(first.notices[0]) && /GPT-5\.6 Terra/.test(first.notices[0]), first.notices[0]);
+    assert.ok(first.notices[0].length < 220, "short");
+    // Every other setting is as it was.
+    assert.deepEqual({ ...disk.data, model: 0 }, { ...SAVED[name], model: 0 }, name);
+    const second = await load(disk);
+    assert.equal(second.plugin.settings.model, LUNA, `${name}: not moved on to gpt-6-luna, which Codex refuses`);
+    assert.equal(second.notices.length, 0, `${name}: told once`);
+  }
+});
+
+test("Codex as the fallback: its saved model moves, the main model doesn't", async () => {
+  const disk = { data: SAVED.fallback };
+  assert.equal(disk.data.fallbackModel, TERRA);
+  const first = await load(disk);
+  assert.equal(first.plugin.settings.fallbackModel, LUNA);
+  assert.equal(first.plugin.settings.model, SAVED.fallback.model);
+  assert.equal(first.notices.length, 1);
+  assert.equal((await load(disk)).notices.length, 0);
+});
+
+test("Codex, never updated since GPT-5.4 mini: ends at Luna, not at Terra, with one notice that names Luna", async () => {
+  for (const data of [{ providerPreference: "codex-cli", model: "gpt-5.4-mini" }, { fallbackProviderPreference: "codex-cli", fallbackModel: "gpt-5.4-mini" },
+    { providerPreference: "codex-cli", model: TERRA, fallbackProviderPreference: "codex-cli", fallbackModel: TERRA }]) {
+    const disk = { data: { ...data } };
+    const r = await load(disk);
+    if (data.model) assert.equal(disk.data.model, LUNA);
+    if (data.fallbackModel) assert.equal(disk.data.fallbackModel, LUNA);
+    assert.equal(r.notices.length, 1);
+    assert.equal(r.notices[0].split("\n").length, 1, r.notices[0]);
+    assert.ok(/Luna/.test(r.notices[0]) && !/now uses GPT-5\.6 Terra/.test(r.notices[0]), r.notices[0]);
+  }
+});
+
+test("OpenAI with an API key keeps Terra, and GPT-5.4 mini still becomes Terra there", async () => {
+  const disk = { data: SAVED.api };
+  const r = await load(disk);
+  assert.equal(r.plugin.settings.model, TERRA);
+  assert.deepEqual(disk.data, SAVED.api, "nothing was written");
+  assert.equal(r.notices.length, 0);
+  const mini = { data: { providerPreference: "openai-api", model: "gpt-5.4-mini" } };
+  await load(mini);
+  assert.equal(mini.data.model, TERRA);
+});
+
+test("a chosen Codex without a saved model is left alone", async () => {
+  const r = await load({ data: { providerPreference: "codex-cli", model: "" } });
+  assert.equal(r.plugin.settings.model, "");
+  assert.equal(r.notices.length, 0);
+});

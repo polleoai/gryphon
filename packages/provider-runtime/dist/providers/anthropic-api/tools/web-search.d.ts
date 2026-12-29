@@ -47,5 +47,12 @@ declare function execute(input: WebSearchInput, ctx: WebSearchToolContext): Prom
         text: string;
     }[];
     isError: boolean;
+} | {
+    fromOutside: boolean;
+    content: {
+        type: string;
+        text: string;
+    }[];
+    isError: boolean;
 }>;
 export { SCHEMA, execute };

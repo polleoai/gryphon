@@ -146,12 +146,15 @@ test("createProvider runs every saved apiMenu:false model as itself on its vendo
   const hidden = registry.allModels().filter((m) => m.apiMenu === false);
   assert.ok(hidden.length > 0, "no apiMenu:false entry: drop or rewrite this test");
   for (const m of hidden) {
-    assert.equal(m.vendor, "google", `${m.id}: apiMenu:false under ${m.vendor} has no API-path check`);
+    const api = {
+      google: [{ providerPreference: "google-api", googleApiKey: "AIza-test-stub" }, "GoogleProvider"],
+      openai: [{ providerPreference: "openai-api", openaiApiKey: "sk-test-stub" }, "OpenAIProvider"],
+    }[m.vendor];
+    assert.ok(api, `${m.id}: apiMenu:false under ${m.vendor} has no API-path check`);
     clearEnvKeys();
-    const plugin = makePlugin({ providerPreference: "google-api", googleApiKey: "AIza-test-stub" });
-    const provider = factory.createProvider(plugin, "/tmp", { model: m.id });
-    assert.equal(provider.constructor.name, "GoogleProvider");
-    assert.equal(provider.resolvedModel, m.id, `${m.id} saved on the Google API must run as itself`);
+    const provider = factory.createProvider(makePlugin(api[0]), "/tmp", { model: m.id });
+    assert.equal(provider.constructor.name, api[1]);
+    assert.equal(provider.resolvedModel, m.id, `${m.id} saved on the ${m.vendor} API must run as itself`);
   }
 });
 
@@ -683,7 +686,7 @@ test("F23-1 (hidden ids) — hidden model runs untouched and the toolbar names i
 
 test("defaultModelForKind gives subset CLIs their own default", () => {
   const { defaultModelForKind } = require("../src/index");
-  assert.equal(defaultModelForKind("codex-cli"), "gpt-5.6-terra");
+  assert.equal(defaultModelForKind("codex-cli"), "gpt-5.6-luna");
   // agy 1.5.9 dropped gemini-3.7-flash (the Google default); agy 1.5.25
   // dropped gemini-3.8-flash and lists only Gemini 4 Hydrogen.
   assert.equal(defaultModelForKind("antigravity-cli"), "gemini-4-hydrogen");

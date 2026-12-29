@@ -140,7 +140,8 @@ async function execute(input: WebSearchInput, ctx: WebSearchToolContext) {
     ]);
   } catch (e) {
     if (e === timeoutError) return _error(timeoutError.message);
-    return _error(`Brave Search request failed: ${(e as Error).message}`);
+    // The network's own words: marked as text from outside, and short, as in WebFetch.
+    return { ..._error(`Brave Search request failed: ${String((e as Error).message).slice(0, 300)}`), fromOutside: true };
   }
 
   if (response.status === 401 || response.status === 403) {

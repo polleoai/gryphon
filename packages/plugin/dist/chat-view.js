@@ -135,6 +135,7 @@ exports._isRateLimitError = _isRateLimitError;
 exports._parseRetryAfterSeconds = _parseRetryAfterSeconds;
 exports._replaceNoResponsePlaceholder = _replaceNoResponsePlaceholder;
 const obsidian_1 = require("obsidian");
+const answer_view_1 = require("./answer-view");
 const path = __importStar(require("path"));
 const fs = __importStar(require("fs"));
 const os = __importStar(require("os"));
@@ -148,6 +149,7 @@ const obsidian_host_adapter_1 = require("./obsidian-host-adapter");
 const mcp_approval_ui_1 = require("./mcp-approval-ui");
 const audit = __importStar(require("./memory-audit"));
 const obsidian_compat_1 = require("./obsidian-compat");
+const settings_view_1 = require("./settings-view");
 // protect never loads "obsidian" itself (it must run headless); hand it
 // Obsidian's Modal and Setting for the permission prompt.
 (0, gryphon_protect_1.setPermissionModalUi)({ Modal: obsidian_1.Modal, Setting: obsidian_1.Setting });
@@ -1013,7 +1015,7 @@ class GryphonChatView extends obsidian_1.ItemView {
         container.addClass("gryphon-container");
         // Messages area
         this.messagesEl = container.createDiv("gryphon-messages");
-        // Handle clicks on internal links (wikilinks rendered by MarkdownRenderer)
+        // Handle clicks on internal links (links to notes, drawn by answer-view.ts)
         this.messagesEl.addEventListener("click", (e) => {
             const link = e.target.closest("a.internal-link");
             if (link) {
@@ -3028,6 +3030,9 @@ class GryphonChatView extends obsidian_1.ItemView {
      */
     async _commitCompaction(summaryText, opts = {}) {
         try {
+            // The yes to a linked folder can have been taken back since the summary was asked for: the chat there stays as it is.
+            if (!(await this._linkedFolderAllowed()))
+                return;
             // Archive current history to a .bak file the user can inspect.
             const realPath = this._chatHistoryPath();
             const backup = `${realPath}.bak-compact-${Date.now()}`;
@@ -4614,6 +4619,64 @@ class GryphonChatView extends obsidian_1.ItemView {
         // don't want happening here.
         this._hideAutocomplete();
     }
+    /** The real place of Gryphon's folder, or of its settings, when it lies outside this vault and the user hasn't said yes to that. */
+    _linkedFolderWaiting() {
+        const base = this.app?.vault?.adapter?.basePath;
+        return base ? gryphon_protect_1.linkedFolder.waiting(base, this._linkedPlaces()) : null;
+    }
+    _linkedPlaces() {
+        // Not the chat file by itself: a link there is never read, and saving puts a file of this vault's own in its place.
+        return [path.dirname(this._chatHistoryPath()), ...(this.plugin.settingsPlaces?.() || [])];
+    }
+    /** Where this chat or the settings were loaded from without a yes, when the link has gone or leads elsewhere now. */
+    _linkedFolderGone() {
+        const base = this.app?.vault?.adapter?.basePath;
+        return base ? gryphon_protect_1.linkedFolder.loadedWithoutYes(base, this._chatLoadedFrom) || this.plugin.linkedFolderGone?.() || null : null;
+    }
+    async _linkedFolderAllowed() {
+        // One question for each place; the settings can be a link of their own.
+        for (let real = this._linkedFolderWaiting(), asked = 0; real; real = this._linkedFolderWaiting()) {
+            if (asked++ > 7 || !(await this._askAboutLinkedFolder(real)))
+                return false;
+            // The link may have been changed while the question was open: the yes is for the place that was shown.
+            gryphon_protect_1.linkedFolder.allow(this.app.vault.adapter.basePath, real);
+            if (this._linkedFolderWaiting())
+                continue;
+            if (!this._linkedFolderGone())
+                try {
+                    await this.plugin.onLinkedFolderAllowed?.();
+                }
+                catch (e) {
+                    console.warn("[gryphon] couldn't save the settings:", _errText(e));
+                }
+        }
+        const gone = this._linkedFolderGone();
+        if (gone) {
+            this._flashStatus("Restart Obsidian first: this chat came through a link");
+            new obsidian_1.Notice(`The chat and settings you see were loaded through a link from ${gryphon_protect_1.mcpApprovals.displaySafe(gone)}. Gryphon doesn't send or save them in this vault. Restart Obsidian to go on with this vault's own.`, 15000);
+            return false;
+        }
+        this.plugin.ensureProvenanceStore?.();
+        return true;
+    }
+    _askAboutLinkedFolder(real) {
+        return new Promise((resolve) => {
+            const modal = new obsidian_1.Modal(this.app);
+            modal.titleEl.setText("This vault uses Gryphon's folder from another place");
+            modal.contentEl.createEl("p", { text: "Gryphon's folder in this vault, or a file in it, is a link to:" });
+            modal.contentEl.createEl("pre", { text: gryphon_protect_1.mcpApprovals.displaySafe(real) });
+            modal.contentEl.createEl("p", { text: "The chats and settings there are used here. Your message goes to the assistant together with the chat you see, and this chat is saved over the one there." });
+            modal.contentEl.createEl("p", { text: "Say yes only if you made this link yourself. If the vault came from somebody else, cancel, delete the link in the vault's plugins folder, and restart Obsidian." });
+            let done = false;
+            const finish = (ok) => { if (done)
+                return; done = true; modal.close(); resolve(ok); };
+            new obsidian_1.Setting(modal.contentEl)
+                .addButton((btn) => btn.setButtonText("Cancel").onClick(() => finish(false)))
+                .addButton((btn) => (0, obsidian_compat_1.warningButton)(btn.setButtonText("Yes, use that folder")).onClick(() => finish(true)));
+            modal.onClose = () => finish(false);
+            modal.open();
+        });
+    }
     _chatHistoryPath() {
         return path.join(this.app.vault.adapter.basePath, this.app.vault.configDir, "plugins", this.plugin.manifest.id, "chat-history.json");
     }
@@ -4681,6 +4744,8 @@ class GryphonChatView extends obsidian_1.ItemView {
             }
             return m;
         });
+        if (this._linkedFolderWaiting() || this._linkedFolderGone())
+            return false; // the file of another vault, or its chat, until the user says yes
         const realPath = this._chatHistoryPath();
         // Per-call tmp suffix — defense-in-depth against tmp-path collisions
         // across views or processes. The save chain already serializes within
@@ -4724,6 +4789,8 @@ class GryphonChatView extends obsidian_1.ItemView {
     _loadChatHistory() {
         const merged = [];
         const localPath = this._chatHistoryPath();
+        const base = this.app?.vault?.adapter?.basePath;
+        this._chatLoadedFrom = base ? gryphon_protect_1.linkedFolder.outsideOf(base, [path.dirname(localPath)]) : [];
         // Source 1: plugin-owned local messages.
         try {
             const read = (0, gryphon_protect_1.readOwnFile)(localPath);
@@ -4758,7 +4825,7 @@ class GryphonChatView extends obsidian_1.ItemView {
                             }
                             merged.push(m);
                         }
-                        if (migrated) {
+                        if (migrated && !this._linkedFolderWaiting()) {
                             try {
                                 const tmpPath = `${localPath}.tmp-${process.pid}-${Date.now()}-migrate`;
                                 fs.writeFileSync(tmpPath, JSON.stringify(parsed));
@@ -4771,6 +4838,8 @@ class GryphonChatView extends obsidian_1.ItemView {
                         }
                     }
                     catch {
+                        if (this._linkedFolderWaiting())
+                            throw new Error("the chat history can't be read");
                         // Corrupted non-empty file — preserve for user inspection.
                         const backup = `${localPath}.bak-${Date.now()}`;
                         try {
@@ -5005,7 +5074,7 @@ class GryphonChatView extends obsidian_1.ItemView {
                 this._renderThinkingBlock(bubble, msg.thinking);
             }
             const contentEl = bubble.createDiv("gryphon-text");
-            void obsidian_1.MarkdownRenderer.render(this.app, msg.text, contentEl, "", this.plugin);
+            (0, answer_view_1.drawAnswer)(msg.text, contentEl);
             return msgEl;
         }
         else if (msg.role === "system") {
@@ -5026,6 +5095,9 @@ class GryphonChatView extends obsidian_1.ItemView {
         return null;
     }
     _restoreChatHistory() {
+        // An app that embeds the chat loads its settings itself: only a name is a session.
+        if (this.plugin.settings.lastSessionId && typeof this.plugin.settings.lastSessionId !== "string")
+            this.plugin.settings.lastSessionId = null;
         this._fullHistory = this._loadChatHistory();
         // A summary that waits is this chat's only if this chat ends its compaction with it: another view, or another
         // plugin with this chat in the same vault, may have put it there.
@@ -5306,6 +5378,7 @@ class GryphonChatView extends obsidian_1.ItemView {
     async _activateProvider(preference) {
         const prev = this.plugin.settings.providerPreference || "auto";
         this.plugin.settings.providerPreference = preference;
+        this.plugin.settings.model = (0, settings_view_1._resetModelForProvider)(this.plugin); // as the settings page does: Codex's model isn't Claude's
         // saveSettings fires gryphon:settings-changed, which drives subprocess
         // teardown + toolbar refresh for every embedder (issue #2/#40).
         await this.plugin.saveSettings();
@@ -5458,7 +5531,7 @@ class GryphonChatView extends obsidian_1.ItemView {
         // Markdown render so the bullet list becomes actual bullets; the
         // text contains "- ..." items from our pre-bulleted prescriptive
         // format.
-        void obsidian_1.MarkdownRenderer.render(this.app, text, bubble, "", this.plugin);
+        (0, answer_view_1.drawAnswer)(text, bubble);
         // DOM ordering: if a streaming assistant bubble already exists (the
         // tool-use started BEFORE the refusal emit, which is the normal
         // order), the refusal block would otherwise append below it and
@@ -5545,7 +5618,7 @@ class GryphonChatView extends obsidian_1.ItemView {
         this.streamingText = fullText;
         if (this.streamingEl) {
             this.streamingEl.empty();
-            void obsidian_1.MarkdownRenderer.render(this.app, fullText, this.streamingEl, "", this.plugin);
+            (0, answer_view_1.drawAnswer)(fullText, this.streamingEl);
             this.scrollToBottom();
         }
     }
@@ -5590,7 +5663,7 @@ class GryphonChatView extends obsidian_1.ItemView {
             const body = details.createDiv({
                 cls: "gryphon-text gryphon-assistant-body",
             });
-            void obsidian_1.MarkdownRenderer.render(this.app, text, body, "", this.plugin);
+            (0, answer_view_1.drawAnswer)(text, body);
         }
         else if (this.streamingEl) {
             this.streamingEl.removeClass("gryphon-streaming");
@@ -5601,7 +5674,7 @@ class GryphonChatView extends obsidian_1.ItemView {
             if (Array.isArray(thinking) && thinking.length > 0 && this.streamingBubble) {
                 this._renderThinkingBlock(this.streamingBubble, thinking, this.streamingEl);
             }
-            void obsidian_1.MarkdownRenderer.render(this.app, text, this.streamingEl, "", this.plugin);
+            (0, answer_view_1.drawAnswer)(text, this.streamingEl);
         }
         const persisted = {
             role: "assistant", text, ts: new Date().toISOString(),
@@ -5871,17 +5944,18 @@ class GryphonChatView extends obsidian_1.ItemView {
                 // Issue #35 defense-in-depth: strip any composite that slipped
                 // past the load/save gates so the export markdown matches what
                 // the user TYPED, not the augmented form sent to the model.
-                lines.push(this._stripContextBlock(msg.text));
+                // Drawn by Obsidian later, so pasted text is written as harmless as an answer.
+                lines.push((0, answer_view_1.answerToNote)(this._stripContextBlock(msg.text)));
                 lines.push("");
             }
             else if (msg.role === "assistant") {
                 lines.push("## Assistant");
                 lines.push("");
-                lines.push(msg.text);
+                lines.push((0, answer_view_1.answerToNote)(msg.text));
                 lines.push("");
             }
             else if (msg.role === "system") {
-                lines.push(`> ${msg.text}`);
+                lines.push((0, answer_view_1.answerToNote)(msg.text, true));
                 lines.push("");
             }
         }
@@ -6203,6 +6277,8 @@ class GryphonChatView extends obsidian_1.ItemView {
         let text = this.inputEl.value.trim();
         if (!text)
             return;
+        if (!(await this._linkedFolderAllowed()))
+            return; // the text stays in the box
         // F4 (v1.7.0) — fresh turn means fresh REST-API GET budget. The
         // counter lives on the plugin (because the IPC classify handler
         // increments it from a hook subprocess); we just signal a reset.
