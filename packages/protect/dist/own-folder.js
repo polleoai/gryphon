@@ -113,24 +113,6 @@ function _directories(dir) {
         return [];
     }
 }
-/** Whether a folder with Gryphon's name is a copy of Gryphon's: by the files in it. A folder of notes about Gryphon isn't. */
-function _isGryphons(dir, ids) {
-    let files;
-    try {
-        files = fs.readdirSync(dir);
-    }
-    catch {
-        return false;
-    }
-    // Settings under another name (`data-PC.json`) are known by what is in them: `data-model.json` can be the user's own.
-    return files.some((n) => /^(?:data\.json|chat-history.*\.json)/i.test(n)) || (files.includes("manifest.json") && ids.includes(_manifestId(dir)));
-}
-function _manifestId(dir) { try {
-    return String(JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")).id);
-}
-catch {
-    return "";
-} }
 /**
  * Copies of Gryphon's folder in the vault: a sync program, a backup, a second settings folder (`.obsidian-mobile`) or the
  * trash leave them there, with the keys in them. Looked for where those put them: in hidden folders of the vault and in
@@ -149,7 +131,7 @@ function _copies(vaultRoot, ids) {
                 if (!near.length)
                     continue;
                 const dir = path.join(parent, n);
-                if (near.some((x) => n.toLowerCase() === x.toLowerCase()) ? _isGryphons(dir, ids) : near.includes(_manifestId(dir)))
+                if (_isGryphons(dir, near.some((x) => n.toLowerCase() === x.toLowerCase())))
                     out.push(dir); // `gryphon 2`, but not `gryphon-themes`
             }
         }
@@ -162,25 +144,36 @@ function _settingsName(file) {
 }
 /** Read once while a file stays as it is: a search asks about every one, and data files can be large. */
 const _read = new Map();
+/** The names of two keys, which every version writes: a copy of Gryphon's settings, wherever it lies. */
+const _BOTH_KEYS = (text) => text.includes('"anthropicApiKey"') && text.includes('"braveSearchApiKey"');
+/** Any key at all: enough in a folder with Gryphon's name, where a sync program may have written only the first part. */
+const _ANY_KEY = (text) => /"\w{0,40}api_?key"/i.test(text.toString("latin1"));
 /** Whether a file is a copy of Gryphon's settings under any name a sync program or a backup gives it, or a link to one. */
 function _isSettingsCopy(file) {
+    try {
+        return (_settingsName(file) || (fs.lstatSync(file).isSymbolicLink() && _settingsName(fs.realpathSync(file)))) && _finds(file, _BOTH_KEYS);
+    }
+    catch {
+        return false;
+    }
+}
+/** Whether `look` finds keys in a file, whatever it is called. */
+function _finds(file, look) {
     let fd = -1;
     try {
-        if (!_settingsName(file) && !(fs.lstatSync(file).isSymbolicLink() && _settingsName(fs.realpathSync(file))))
-            return false;
         const st = fs.statSync(file);
         if (!st.isFile())
             return false;
-        const known = _read.get(file);
+        const key = (look === _ANY_KEY ? "any " : "") + file, known = _read.get(key);
         if (known && known.at === st.ctimeMs && known.size === st.size)
             return known.copy;
         fd = fs.openSync(file, "r");
         const room = Buffer.allocUnsafe(Math.min(st.size, MAX_SETTINGS_BYTES)), text = room.subarray(0, fs.readSync(fd, room, 0, room.length, 0)); // bytes: making text of them takes ten times as long
-        const copy = text.includes('"anthropicApiKey"') && text.includes('"braveSearchApiKey"');
+        const copy = look(text);
         if (_read.size > 20_000)
             _read.clear();
         if (Date.now() - st.ctimeMs > 5000)
-            _read.set(file, { at: st.ctimeMs, size: st.size, copy }); // as in _directories
+            _read.set(key, { at: st.ctimeMs, size: st.size, copy }); // as in _directories
         return copy;
     }
     catch {
@@ -194,6 +187,33 @@ function _isSettingsCopy(file) {
             catch { /* closed */ }
         }
     }
+}
+/** Notes, pictures and code: no program keeps settings or chats in them, and a folder of notes can hold thousands. */
+const _NO_DATA = /\.(?:md|canvas|js|css|map|png|jpe?g|gif|webp|svg|pdf|mp[34]|m4a|wav|mov|webm)$/i;
+/** Chats, and the list of notes and web addresses that Gryphon marked: whatever a sync program puts before or behind the name. */
+const _CHATS = /chat-history|provenance\.json/i;
+/**
+ * Whether a folder with Gryphon's name (`named`: exactly that name, not only at its start) is a copy of Gryphon's: by the
+ * settings or the chats in it or one folder below. Not by its label (id and version, 2.14.7): a copy can have lost that.
+ * A folder of notes about Gryphon isn't a copy.
+ */
+function _isGryphons(dir, named) {
+    let entries;
+    try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+    }
+    catch {
+        return false;
+    }
+    const files = entries.filter((e) => !e.isDirectory()).map((e) => e.name);
+    for (const e of entries.filter((x) => x.isDirectory()).slice(0, 100))
+        files.push(..._entries(path.join(dir, e.name)).map((n) => path.join(e.name, n)));
+    if (named && files.some((n) => /^data\.json/i.test(n)))
+        return true;
+    const data = files.filter((n) => !_NO_DATA.test(n));
+    if (data.some((n) => _CHATS.test(path.basename(n))))
+        return true;
+    return data.slice(0, MAX_ENTRIES).some((n) => _finds(path.join(dir, n), /data|\.json/i.test(path.basename(n)) ? _ANY_KEY : _BOTH_KEYS));
 }
 /** The folders that are Gryphon's: where Obsidian loaded the running plugin from, its usual place, Gryphon's own usual one, and copies of them. */
 function ownFolders(vaultRoot, plugin) {
@@ -248,7 +268,7 @@ function ownFolder(ctx) {
                 continue;
             const dir = parts.slice(0, i + 1).join(path.sep);
             if (!known.has(dir))
-                known.set(dir, _isGryphons(dir, ids));
+                known.set(dir, _isGryphons(dir, true));
             if (known.get(dir))
                 return true;
         }

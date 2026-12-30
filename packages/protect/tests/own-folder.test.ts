@@ -106,7 +106,7 @@ test("copies of the settings folder and of the settings file in the vault are cl
   for (const f of ["old", "old/vault copy", "backups", "sync"]) assert.equal(ask("Grep", { pattern: "sk", path: f })?.fixedInvariant, true, f);
   assert.equal(ask("Grep", { pattern: "sk", path: "notes" }), null);
   // The plugin can run under a longer name than its own folder's.
-  put(".obsidian-tablet/plugins/gryphon-beta 2/manifest.json", '{"id":"gryphon-beta"}');
+  put(".obsidian-tablet/plugins/gryphon-beta 2/data.json");
   assert.ok(ownFolders(root, { manifest: { id: "gryphon-beta" } }).some((d: string) => d.endsWith("gryphon-beta 2")));
   assert.deepEqual(buildOwnFolderDenyGlobs(root, path.join(root, ".obsidian (2)", "plugins", "gryphon")).slice(0, 1), ["Read(./.obsidian ?2?/plugins/gryphon/**)"]);
   // A search over the whole vault goes on without them.
@@ -116,6 +116,44 @@ test("copies of the settings folder and of the settings file in the vault are cl
   // Not Gryphon's: other data files, a plugin with a name that starts the same, notes about it.
   put("research/data.json", '{"rows":[1,2]}'); put(".obsidian/plugins/gryphon-themes/manifest.json", '{"id":"gryphon-themes"}'); put(".obsidian/plugins/gryphon-themes/main.js", "x"); put("notes/plugins/gryphon.md", "x"); put("notes/data.json.md", SETTINGS);
   for (const f of ["research/data.json", ".obsidian/plugins/gryphon-themes/main.js", "notes/plugins/gryphon.md"]) { assert.equal(ask("Read", { file_path: f }), null, f); assert.equal(own.leavesOut(path.join(root, f), false), false, f); }
+}));
+test("a copy is known by the settings or the chats in it, under any name they have there; what label it carries doesn't matter", () => vault((root, ask) => {
+  const { ownFolder, ownFolders } = require("../src/own-folder");
+  const SETTINGS = JSON.stringify({ permissionMode: "prompt", anthropicApiKey: "sk-made-up", openaiApiKey: "", googleApiKey: "", braveSearchApiKey: "", model: "x" }), LABEL = '{"id":"gryphon","name":"Gryphon"}';
+  const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); return rel; };
+  const listed = () => ownFolders(root, null).map((d: string) => path.relative(root, d).split(path.sep).join("/"));
+  const refused = (f: string) => ["Read", "view_file", "mcp__x__open"].every((tool) => ask(tool, tool === "Read" ? { file_path: f } : tool === "view_file" ? { AbsolutePath: `${root}/${f}` } : { note: f })?.fixedInvariant === true);
+  // Each place a sync program, a backup or the trash uses, each kind of name, and each way the secret can be called there; with the plugin's label and without it.
+  const dirs = [".obsidian/plugins/gryphon 2", ".obsidian/plugins/Gryphon (conflict)", ".obsidian-mobile/plugins/gryphon", ".obsidian 2/plugins/gryphon-old", ".trash/gryphon", ".trash/gryphon 3", ".trash/.obsidian/plugins/gryphon", "Obsidian backup/plugins/gryphon.bak"];
+  const secrets: Array<[string, string]> = [["data.json", SETTINGS], ["data-PC.json", SETTINGS], ["data.json.bak", SETTINGS], ["old settings.txt", SETTINGS], ["settings.backup", SETTINGS], ["chat-history.json", "[]"], ["Chat-History 2.json.bak", "[]"],
+    // As sync programs and people name copies and unfinished files; settings of which only the first part has arrived; a copy inside the copy; the list of notes and addresses.
+    ["Copy of chat-history.json", "[]"], ["2026-12-01 chat-history.json", "[]"], [".syncthing.chat-history.json.tmp", "["], [".chat-history.json.Ab12Cd", "["], ["chat-history.bak", "[]"], ["data.json", SETTINGS.slice(0, 70)], [".syncthing.data.json.tmp", SETTINGS.slice(0, 70)],
+    ["old/chat-history.json", "[]"], ["old/data.json", SETTINGS], ["provenance.json", '{"files":{"notes/a.md":{"url":"https://example.org"}}}'], ["DATA.JSON", SETTINGS]];
+  for (const dir of dirs) for (const [name, text] of secrets) for (const label of [true, false]) {
+    const at = `${dir}/${name}`, why = `${at}, ${label ? "with" : "without"} the label`;
+    fs.rmSync(path.join(root, dir), { recursive: true, force: true }); put(at, text); put(`${dir}/styles.css`, "x"); if (label) put(`${dir}/manifest.json`, LABEL);
+    assert.ok(listed().includes(dir), why);
+    for (const f of [at, `${dir}/styles.css`, `${dir}/hooks/new.js`]) assert.ok(refused(f), `${f}: ${why}`);
+    assert.equal(ask("Grep", { pattern: "sk", path: path.posix.dirname(dir) })?.fixedInvariant, true, why);
+    assert.equal(ownFolder({ vaultRoot: root }).leavesOut(path.join(root, dir), true), true, why);
+    fs.rmSync(path.join(root, dir), { recursive: true, force: true });
+  }
+  // Neither settings nor chats: nothing to protect, whatever the label says.
+  for (const dir of dirs) { put(`${dir}/manifest.json`, LABEL); put(`${dir}/styles.css`, "x"); assert.ok(!listed().includes(dir), dir); assert.equal(ask("Read", { file_path: `${dir}/styles.css` })?.fixedInvariant, undefined, dir); fs.rmSync(path.join(root, dir), { recursive: true, force: true }); }
+  // Another plugin whose name begins the same, with settings of its own, and notes about Gryphon that quote a setting.
+  put(".obsidian/plugins/gryphon-themes/data.json", '{"accent":"blue","token":"x"}'); put(".obsidian/plugins/gryphon-themes/styles.css", "x"); put(".trash/gryphon/how to.md", SETTINGS); put(".trash/gryphon/list.txt", 'the field "anthropicApiKey" holds the key'); put(".trash/gryphon/chat-history, how it works.md", "x"); put(".trash/gryphon/chat-history.png", "x");
+  assert.ok(!listed().some((d: string) => /themes|trash/.test(d))); assert.equal(ask("Read", { file_path: ".obsidian/plugins/gryphon-themes/styles.css" })?.fixedInvariant, undefined); assert.equal(ask("Read", { file_path: ".trash/gryphon/how to.md" }), null);
+}));
+test("a large folder with Gryphon's name is looked at quickly", () => vault(async (root) => {
+  const { ownFolder } = require("../src/own-folder"), notes = path.join(root, "Obsidian notes", "gryphon"), copy = path.join(root, ".obsidian", "plugins", "gryphon 2");
+  fs.mkdirSync(notes, { recursive: true }); fs.mkdirSync(copy, { recursive: true });
+  for (let i = 0; i < 3000; i++) fs.writeFileSync(path.join(notes, `note ${i}.md`), "x");
+  for (let i = 0; i < 300; i++) fs.writeFileSync(path.join(notes, `table ${i}.csv`), "1,2,3\n".repeat(20_000));
+  fs.writeFileSync(path.join(copy, "zz.json"), JSON.stringify({ anthropicApiKey: "x", braveSearchApiKey: "" }));
+  const time = () => { const t = Date.now(); const own = ownFolder({ vaultRoot: root }); assert.equal(own.holds(path.join(copy, "styles.css")), true); assert.equal(own.holds(path.join(notes, "note 1.md")), false); return Date.now() - t; };
+  const first = time(); await new Promise((done) => setTimeout(done, 5200)); time(); // files that changed within the last 5 s aren't remembered
+  const later = [time(), time(), time()].sort((a, b) => a - b)[1];
+  assert.ok(first < 1500, `first ${first} ms`); assert.ok(later < 150, `later ${later} ms`);
 }));
 test("the settings folder can have another name, also before Gryphon's folder is there", () => vault((root) => {
   const { ownFolders } = require("../src/own-folder");

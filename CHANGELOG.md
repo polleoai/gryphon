@@ -4,6 +4,17 @@ All notable changes to the Gryphon Obsidian plugin are documented here. Format f
 
 > **Project history:** This plugin was originally developed as **Hermes** through pre-1.0 milestones and was briefly published under that name at v1.0.0. It was renamed to **Gryphon** in 2026-04 to avoid confusion with the unrelated Hermes agentic system. The Gryphon v1.0.0 release is the same code as the Hermes v1.0.0 release with a name change. CHANGELOG entries below referencing "Hermes" reflect what the project was called at the time of those releases.
 
+## [2.14.7] — 2026-12-30
+
+### Changed
+
+- **Gryphon knows a copy of its folder by the API keys and chats in it.**
+  - Before: since 2.14.5 it also read the copy's `manifest.json`, to see whether it is Gryphon's.
+  - Now: a copy that a sync program, a backup or the trash left in your vault is closed to the assistant if API keys, chats or Gryphon's list of marked notes are in it, also under most names that such programs give these files. A copy without them isn't closed any more: it holds no keys and no chats.
+  - Why: Obsidian's automatic review reported 2.14.5 and 2.14.6 as a plugin that seems to update itself, and Obsidian took Gryphon out of its directory on December 30. We think this reading is the reason, but we can't be sure. Gryphon doesn't update itself.
+
+Nothing else is different from 2.14.6. The license is the one of 2.14.6: free for noncommercial use only. If you come from an older version, this one has the security fixes of 2.14.5, listed below.
+
 ## [2.14.6] — 2026-12-30
 
 ### Changed

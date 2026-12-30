@@ -147,7 +147,7 @@ test("notes about Gryphon are notes: only a folder with Gryphon's files in it is
   assert.ok(!ownFolders(v, null).some((d: string) => /Obsidian.Gryphon$|trash/.test(d)));
   assert.equal(ownFolder({ vaultRoot: v }).leavesOut(path.join(v, "Notes", "Plugins", "Gryphon"), true), false);
   // As soon as one of Gryphon's files lies in it, it is one, down to its last file.
-  for (const [dir, file, text] of [["Obsidian/Gryphon", "manifest.json", '{"id":"gryphon"}'], ["Notes/Plugins/Gryphon", "chat-history.json", "[]"], [".trash/gryphon", "chat-history 2.json.bak", "[]"]] as const) {
+  for (const [dir, file, text] of [["Obsidian/Gryphon", "settings (old).json", '{"anthropicApiKey":"x","braveSearchApiKey":""}'], ["Notes/Plugins/Gryphon", "chat-history.json", "[]"], [".trash/gryphon", "chat-history 2.json.bak", "[]"]] as const) {
     put(`${dir}/${file}`, text);
     for (const p of [`${dir}/${file}`, `${dir}/new.md`, dir]) assert.ok(refused(ask("Read", { file_path: p })), p);
     assert.ok(refused(ask("Grep", { pattern: "x", path: dir.split("/")[0] })), dir);

@@ -149,7 +149,7 @@ async function renderNotices(): Promise<{ text: string; packages: string[] }> {
   }
   for (const [name, text] of [...inner].sort(([a], [b]) => (a < b ? -1 : 1))) add(name, text);
   const text = ["# Third-party notices", "",
-    "Gryphon's `main.js` contains code from the packages below. Each one stays under its own license. Gryphon's own license is in `LICENSE`.", "",
+    "Gryphon contains code from the packages below. Each one stays under its own license. Gryphon's own license is in `LICENSE`.", "",
     ...[...byText].flatMap(([t, names]) => [`## ${names.join(", ")}`, "", "````text", t, "````", ""])].join("\n");
   return { text, packages: [...found.keys(), ...inner.keys()] };
 }

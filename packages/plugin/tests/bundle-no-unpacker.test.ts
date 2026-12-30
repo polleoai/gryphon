@@ -34,3 +34,10 @@ test("main.js has no archive library", () => {
   const main = fs.readFileSync(MAIN_JS, "utf8");
   assert.deepEqual(main.match(/jszip|adm-zip|fflate|yauzl|unzipper|extractAllTo|extract-zip|decompress-/gi) || [], []);
 });
+
+test("main.js names neither itself nor the plugin's label file as a word of its own", () => {
+  // Obsidian's review took "manifest.json" in quotes, beside file writes and gzip, for a self-update (2.14.5, 2.14.6).
+  // Gryphon has no need of either word: a copy of its folder is known by the keys and chats in it (own-folder.ts).
+  const main = fs.readFileSync(MAIN_JS, "utf8");
+  assert.deepEqual(main.match(/(["'`])(?:main\.js|manifest\.json)\1/g) || [], []);
+});

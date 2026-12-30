@@ -1,6 +1,6 @@
 # Third-party notices
 
-Gryphon's `main.js` contains code from the packages below. Each one stays under its own license. Gryphon's own license is in `LICENSE`.
+Gryphon contains code from the packages below. Each one stays under its own license. Gryphon's own license is in `LICENSE`.
 
 ## @anthropic-ai/sdk 0.115.0 (MIT)
 

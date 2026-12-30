@@ -1,7 +1,7 @@
 {
   "packages": {
     "@polleoai/gryphon-protect": {
-      "version": "2.14.6",
+      "version": "2.14.7",
       "files": {
         "LICENSE": "e2e9e983b7b176ddb143c5a11c4bcaf05d54c9ac201fd41357f5444954d23628",
         "README.md": "d3a8d53099ab0641fc5fefdc417d8f0533a462360d0282a012a630bb1e31a39f",
@@ -44,7 +44,7 @@
         "dist/mcp-approvals.d.ts": "1eb11403f7df44f3ba3aeb86e0a4e0570b6067ab0a770937a9f9fe36b0593b90",
         "dist/mcp-approvals.js": "7ed754ffef167fe7730bf36688a47deb5d5927d098b122efa270b6470df16f15",
         "dist/own-folder.d.ts": "079262e7bc7302f654e3901374e23cd7f25b316f9fa66bf40839c2f59baa2dfc",
-        "dist/own-folder.js": "dd9436e70caa10d265cc57d916a83026c0c5a9f1e593347930cb5c027a772e10",
+        "dist/own-folder.js": "34c63ec7ad992a65e538b5189dd3e5c27850370aff0cc149fcd05613d77b4495",
         "dist/path-follow.d.ts": "b49f3a873e709fee2f58417e922221a182e585351ed0a0d03b840777131cfe74",
         "dist/path-follow.js": "e327c548b44981398394e58796981a4a69dae8bfbafc75e094fad15a8975a607",
         "dist/path-identity.d.ts": "82eab2662f8593442f6bd30ae3d8e993d91372074c91e66200a0b15969d9e030",
@@ -77,11 +77,11 @@
         "dist/untrusted-framing.js": "1f3d66f49b1effeef8f1d2f9933487345d9b3605dcec23678145c115dc8305f1",
         "dist/win-spawn.d.ts": "176776c732392c1bf136e3835c975b46dd340a9f3f76db12c08b02a2fc2f09c8",
         "dist/win-spawn.js": "38a5a066465d5504a8babecae85f56d43c5962f919eebc3d231bf62d606d0f04",
-        "package.json": "c0ded33750b2c43a711cc7afbab989270fb96dc8a369cdca12d546a4eb9d99b8"
+        "package.json": "b53ec003fbb6c866f56f070938b33bd452f4c577826c5541bbdeb5162a82200f"
       }
     },
     "@polleoai/gryphon-provider-config": {
-      "version": "2.14.6",
+      "version": "2.14.7",
       "files": {
         "LICENSE": "e2e9e983b7b176ddb143c5a11c4bcaf05d54c9ac201fd41357f5444954d23628",
         "README.md": "e768f863b5ea84b2c6f5f67193654d14f75e878c08f33181fe40942d981596ca",
@@ -97,11 +97,11 @@
         "dist/pricing/openai.js": "2ea4f0f998344d7f83765a07bde747754b270d9306eb7065b875e1a412968e1f",
         "dist/registry.d.ts": "1961c57e5059275e8e885299211958b87087665e4de593996c6de9bde1187521",
         "dist/registry.js": "69c84b48fae6c4904064ef210fcaf07fe7d0287069db508f0d92c8b216b3414b",
-        "package.json": "948e3527fd521ed6f5cc26ed2d747651e587ce1c3b7c2e35cc43aed9074344bf"
+        "package.json": "41006ebacf600ceaff67eb63ab510d51e0ae4492c63d5722cae56784393bf302"
       }
     },
     "@polleoai/gryphon-provider-runtime": {
-      "version": "2.14.6",
+      "version": "2.14.7",
       "files": {
         "LICENSE": "e2e9e983b7b176ddb143c5a11c4bcaf05d54c9ac201fd41357f5444954d23628",
         "README.md": "4902ea9795cd5b24e2061b87f2060aa4c951847ffc2b5b16c353293c9a7745be",
@@ -213,11 +213,11 @@
         "dist/utils.d.ts": "c9ba79aa30add475aa0f57c0f83e47e0d52a20ce65a9e2d37bb68828ca86a614",
         "dist/utils.js": "f2c79a0a7fd21cbc48dbfd64d4764c74e3099b027ffabd8793fa0747d090f8fc",
         "index.d.ts": "c214b71cdb58939337db9ec3d9cbdb82b70d36fdd993ea59b041479efb4f785f",
-        "package.json": "94ca3b8f099274c31245f87b96797162cfafb733e34907179ff97a93ebea9258"
+        "package.json": "65916fe39998a37f8d6c515db32d0e6a4740cf33aa608ad862bbc6f16b2c98f0"
       }
     },
     "@polleoai/gryphon-plugin": {
-      "version": "2.14.6",
+      "version": "2.14.7",
       "files": {
         "LICENSE": "e2e9e983b7b176ddb143c5a11c4bcaf05d54c9ac201fd41357f5444954d23628",
         "README.md": "ae29980626673fd6449e9b0e94fddb94dabd0770285deea778255a949f6d63c1",
@@ -257,7 +257,7 @@
         "dist/skills.js": "44ee9757b10f9f2b6b47ddab44317b7a60ae34485e1937fb2bcee2eb55dba307",
         "dist/tex-commands.d.ts": "f8562bca281b3a6e687a39828b1bde191422b6406f5164758c419831242ac2dc",
         "dist/tex-commands.js": "c86f916bd4e70c693ba5a71c07ecd64f5001de150f549fc024c308781e9c3d14",
-        "package.json": "9703ce625794c9652e9879ee76a0a0dfbcc1daecc761fc4eb0e93328f5089320",
+        "package.json": "f65d263669cd5fd618ca0ede59ed9e2ebb7184c09bca88d3f404589b28aceca1",
         "styles.css": "17164d4d2700811940a26b52072bd2bba775450ba9b773707cb4f4b8713f04cb"
       }
     }
