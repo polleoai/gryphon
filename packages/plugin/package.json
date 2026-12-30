@@ -1,9 +1,9 @@
 {
   "name": "@polleoai/gryphon-plugin",
-  "version": "2.14.5",
+  "version": "2.14.6",
   "description": "Bring AI to your vault — with guardrails at runtime. The Gryphon Obsidian plugin's chat view and settings, for apps that embed Gryphon.",
   "private": true,
-  "license": "MIT",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "author": "POLLEO.AI",
   "repository": {
     "type": "git",
@@ -49,6 +49,7 @@
   "scripts": {
     "build": "node --import tsx build.ts",
     "build:dist": "tsc -p tsconfig.build.json",
+    "notices": "node --import tsx scripts/third-party-notices.ts",
     "dev": "node --import tsx build.ts --watch",
     "test": "node --require ../../test-support/tmp-cleanup.cjs --import tsx --test tests/*.test.ts",
     "prepack": "node -e \"const fs=require('fs');if(!fs.existsSync('dist/plugin.js')){console.error('prepack: dist/plugin.js missing - run npm run prebuild at the repo root first');process.exit(1)}fs.copyFileSync('../../LICENSE','LICENSE');fs.copyFileSync('../../styles.css','styles.css')\""

@@ -4,6 +4,16 @@ All notable changes to the Gryphon Obsidian plugin are documented here. Format f
 
 > **Project history:** This plugin was originally developed as **Hermes** through pre-1.0 milestones and was briefly published under that name at v1.0.0. It was renamed to **Gryphon** in 2026-04 to avoid confusion with the unrelated Hermes agentic system. The Gryphon v1.0.0 release is the same code as the Hermes v1.0.0 release with a name change. CHANGELOG entries below referencing "Hermes" reflect what the project was called at the time of those releases.
 
+## [2.14.6] — 2026-12-30
+
+### Changed
+
+- **New license.** From this version on, Gryphon is free for noncommercial use only (PolyForm Noncommercial 1.0.0). Companies need a license from us: contact@polleo.ai. Earlier versions stay under the MIT license.
+- **Removed unused code for unpacking archives.** It is part of Anthropic's software kit, which Gryphon uses for chats with an Anthropic API key. Gryphon never called it. Obsidian's automatic review reported 2.14.5 as a plugin that seems to update itself, and we think this code is the reason. Gryphon doesn't update itself: updates come from Obsidian.
+- The licenses of the software by others that Gryphon contains are now listed with their full texts, in `THIRD-PARTY-NOTICES.md` and at the end of `main.js`.
+
+Nothing else is different from 2.14.5. If you come from an older version, this one has the security fixes of 2.14.5, listed below.
+
 ## [2.14.5] — 2026-12-30
 
 ### Security
@@ -37,7 +47,7 @@ All notable changes to the Gryphon Obsidian plugin are documented here. Format f
 - **Codex with a ChatGPT sign-in answers again.**
   - Problem: Gryphon started Codex with GPT-5.6 Terra. OpenAI refused that model for a ChatGPT sign-in in our test on 2026-12-29; on 2026-12-25 it still answered.
   - Now: the model for Codex is GPT-5.6 Luna, a smaller and cheaper one. Tested with Codex 0.145.0; on newer versions we haven't tested it. A saved choice changes by itself, for the fallback too, and Gryphon tells you once. Your chat stays in view; as after every restart, Codex starts a new session and doesn't remember it.
-  - The price: Luna is the only model in Gryphon's list for Codex for now. If you sign in to Codex with an API key, you lose Terra there, although OpenAI's API still has it: Gryphon can't tell the two sign-ins apart yet. 2.14.6 is to bring back a choice.
+  - The price: Luna is the only model in Gryphon's list for Codex for now. If you sign in to Codex with an API key, you lose Terra there, although OpenAI's API still has it: Gryphon can't tell the two sign-ins apart yet. A later version is to bring back a choice.
   - Not affected: OpenAI with an API key in Gryphon. Terra stays in that list.
 
 ### Changed

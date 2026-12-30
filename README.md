@@ -308,7 +308,11 @@ For most users running a single Obsidian window, none of this matters. If you do
 
 ## License
 
-MIT © POLLEO.AI.
+Gryphon is free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE): personal use, study, hobby projects, schools, charities and public institutions. Commercial use, including use in a company's business, needs a license from us: contact@polleo.ai.
+
+Versions up to 2.14.5 were published under the MIT license and stay under it. The source code is public, but Gryphon is no longer open source software.
+
+Gryphon contains software by others under its own licenses: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Contributing
 

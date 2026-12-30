@@ -127,4 +127,4 @@ Each tagged release is published here as a GitHub Release with `main.js`, `manif
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under the MIT License.
+By contributing, you agree that your contribution is licensed under the license of this repository, and that POLLEO.AI may also license it to others under other terms, including commercial ones.

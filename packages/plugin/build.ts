@@ -310,6 +310,45 @@ for (const dir of ["protect", "provider-config", "provider-runtime"]) {
   }
 }
 
+// Anthropic's SDK carries code for its hosted agent sessions that downloads
+// skill archives, unpacks them and writes the files. Gryphon has no such
+// sessions and never calls it, but a node bundle takes it along. A plugin has
+// no business carrying an unpacker (Obsidian's review of 2.14.5 took it for a
+// self-update), so the SDK's own stand-in for browsers goes in instead: same
+// exports, each throws when called. The build fails if there was nothing to
+// replace: then the SDK has moved the code, and this needs a new look.
+const sdkAgentTools = {
+  name: "sdk-agent-tools-stand-in",
+  setup(build) {
+    let replaced = 0;
+    build.onStart(() => { replaced = 0; });
+    build.onResolve({ filter: /[\\/]agent-toolset[\\/]node\.m?js$/ }, (args) => {
+      if (!/[\\/]@anthropic-ai[\\/]sdk[\\/]/.test(args.resolveDir + path.sep)) return undefined;
+      const standIn = path.resolve(args.resolveDir, args.path).replace(/\.(m?js)$/, ".browser.$1");
+      if (!fs.existsSync(standIn)) return { errors: [{ text: `the SDK has no stand-in ${standIn}` }] };
+      replaced += 1;
+      return { path: standIn };
+    });
+    build.onEnd((result) => {
+      if (replaced > 0 || (result.errors && result.errors.length > 0)) return undefined;
+      // esbuild has written the file by now: don't leave a main.js with the unpacker in it.
+      if (build.initialOptions.write !== false) fs.rmSync(path.resolve(REPO_ROOT, build.initialOptions.outfile), { force: true });
+      return { errors: [{ text: "sdk-agent-tools-stand-in replaced nothing: look where the SDK keeps tools/agent-toolset now" }] };
+    });
+  },
+};
+
+// main.js names its license, and carries the notices of the packages in it: an
+// install from Obsidian's directory gets main.js, manifest.json and styles.css
+// only. The text is THIRD-PARTY-NOTICES.md (scripts/third-party-notices.ts writes it;
+// a test compares it with what is bundled).
+const NOTICES = path.join(REPO_ROOT, "THIRD-PARTY-NOTICES.md");
+const LICENSE_LINE = "/* Gryphon. Required Notice: Copyright (c) 2026 POLLEO.AI (https://polleo.ai). PolyForm Noncommercial License 1.0.0, https://polyformproject.org/licenses/noncommercial/1.0.0. Notices of the packages inside: at the end of this file. */";
+function noticesComment() {
+  const text = fs.readFileSync(NOTICES, "utf8").replace(/\r\n/g, "\n").trim();
+  return `/*\n${text.replace(/\*\//g, "* /")}\n*/`;
+}
+
 const config = {
   entryPoints: [path.resolve(PLUGIN_SRC, "plugin.ts")],
   outfile: "main.js",
@@ -323,6 +362,7 @@ const config = {
   // fetch use Node's own http/https (provider-runtime/src/node-fetch.ts).
   external: ["obsidian", "electron", "@electron/remote"],
   sourcemap: false,
+  banner: { js: LICENSE_LINE },
   // Minify production builds only — non-watch invocations are what users
   // install. Watch mode keeps readable output for stack traces during
   // development. Minification cuts the bundle from ~440kb to ~200kb,
@@ -330,12 +370,13 @@ const config = {
   minify: !watch,
   logLevel: "info",
   alias: GRYPHON_SRC_ALIASES,
-  plugins: [installToVaultPlugin],
+  // First, so that a build it fails is never copied into a vault.
+  plugins: [sdkAgentTools, installToVaultPlugin],
 };
 
 async function run() {
   if (watch) {
-    const ctx = await esbuild.context(config);
+    const ctx = await esbuild.context({ ...config, footer: { js: noticesComment() } });
     await ctx.watch();
     console.log(`Watching: ${config.entryPoints[0]} → ${config.outfile}`);
     const vaults = resolveSyncTargets();
@@ -347,13 +388,17 @@ async function run() {
     }
   } else {
     assertHashesCurrent(renderCheckScripts());
-    const result = await esbuild.build(config);
+    const result = await esbuild.build({ ...config, footer: { js: noticesComment() } });
     const size = fs.statSync(config.outfile).size;
     console.log(`Built ${config.outfile} — ${(size / 1024).toFixed(1)} kb`);
   }
 }
 
-run().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+if (require.main === module) {
+  run().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}
+
+module.exports = { config, sdkAgentTools, NOTICES, LICENSE_LINE, noticesComment, REPO_ROOT };

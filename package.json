@@ -1,10 +1,10 @@
 {
   "name": "obsidian-gryphon",
-  "version": "2.14.5",
+  "version": "2.14.6",
   "description": "Bring AI to your vault — with guardrails at runtime. (npm workspace root)",
   "main": "main.js",
   "private": true,
-  "license": "MIT",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "author": "POLLEO.AI <support@polleo.ai>",
   "repository": {
     "type": "git",

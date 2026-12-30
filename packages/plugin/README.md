@@ -14,4 +14,6 @@ The Gryphon Obsidian plugin's chat view, settings and skills, packaged for apps 
 
 ## License
 
-MIT — see `LICENSE`. Source and issues: https://github.com/polleoai/gryphon
+Free for noncommercial use under the PolyForm Noncommercial License 1.0.0, see `LICENSE`. Commercial use, including use in a company's business, needs a license from us: contact@polleo.ai. Versions up to 2.14.5 stay under the MIT license.
+
+Source and issues: https://github.com/polleoai/gryphon
