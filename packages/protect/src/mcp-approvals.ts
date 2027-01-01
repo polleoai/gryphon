@@ -41,8 +41,9 @@ import * as path from "path";
 import * as crypto from "crypto";
 import { TOOL_ALIASES, patchTargetsInfo, shellCdDirs } from "./tool-aliases";
 import { fileIdCached, isWithinIds } from "./path-identity";
-import { openablePath, withoutTail } from "./path-length";
-import { fileAddress, newSeen, pathsInAddress, placesOf, readableAddress, UNCLEAR, type Seen } from "./path-follow";
+import { openablePath, plainWindowsName, withoutTail } from "./path-length";
+import * as disk from "./near-disk";
+import { fileAddress, joinedPath, newSeen, pathsInAddress, placesOf, readableAddress, UNCLEAR, type Seen } from "./path-follow";
 import { readRegularFile, clearNonFile } from "./safe-read";
 import { fileURLToPath } from "url";
 
@@ -527,7 +528,7 @@ function _realish(p: string): string {
   let cur = p;
   const tail: string[] = [];
   for (let i = 0; i < 64; i++) {
-    try { return path.join(fs.realpathSync(cur), ...tail.reverse()); } catch { /* not there yet: try the parent */ }
+    try { return path.join(disk.realpathSync(cur), ...tail.reverse()); } catch { /* not there yet: try the parent */ }
     const parent = path.dirname(cur);
     if (parent === cur) break;
     tail.push(path.basename(cur));
@@ -570,6 +571,9 @@ class TooLargeToInspect extends Error {}
 function _guardCtx(opts: GuardOpts): GuardCtx {
   const cache = new Map<string, string | null>();
   const guarded = _guardedDirs(opts);
+  // In the hook (it gets Gryphon's folder in `extraDirs`) the environment is the CLI's, and a vault can have a say in that:
+  // a folder it names is guarded as well, but never makes another computer a trusted one.
+  for (const dir of opts.extraDirs ?? guarded) disk.useShareOf(dir);
   const norms = new Set<string>();
   const ids = new Set<string>();
   const storeFileIds = new Set<string>();
@@ -590,11 +594,27 @@ function _spend(ctx: GuardCtx): void {
   }
 }
 
+/** For a path on another computer, where nothing is looked for: whether its names are the store's. That computer can be this one. */
+function _namesStore(absPath: string, ctx: GuardCtx): boolean {
+  const n = _norm(plainWindowsName(path.resolve(absPath)));
+  if (STORE_COMMAND_RE.test(n)) return true;
+  const parts = n.split("/");
+  // Its files as Windows shortens them, wherever a share starts: `mcp-ap~1.jso`, `securi~2.jso`, or two letters and four digits.
+  if (/^(?:mcp-ap|securi|[a-z_-]{2}[\da-f]{4})~\d+\.jso/.test(parts[parts.length - 1])) return true;
+  // By the last two names of the store's folder, each as it is or as Windows shortens it (`roamin~1`).
+  const is = (part: string, name: string) => part === name || (/~\d/.test(part) && name.replace(/[. ]/g, "").startsWith(part.slice(0, part.indexOf("~"))));
+  return ctx.norms.some((d) => { const [a, b] = d.split("/").slice(-2); return parts.some((x, i) => i > 0 && is(x, b) && is(parts[i - 1], a)); });
+}
+
 /** The store check against a precomputed context (see isApprovalsStorePath). */
 function _isStorePath(absPath: string, ctx: GuardCtx): boolean {
   if (typeof absPath !== "string" || !absPath) return false;
   _spend(ctx);
   if (absPath === UNCLEAR) throw new TooLargeToInspect("a path that leads where Gryphon can't follow it");
+  if (disk.isAway(absPath)) {
+    const here = disk.perhapsHere(absPath);
+    return _namesStore(absPath, ctx) || (here !== null && _isStorePath(here, ctx));
+  }
   // R2-1: three spellings — as given, `..` collapsed lexically (what the
   // writing tool does), and resolved on disk (what the kernel does when a
   // symlink precedes the `..`).
@@ -734,7 +754,7 @@ function _resolveArgPaths(value: string, bases: string[], seen: Seen = newSeen()
     // On paper first, then as the disk has it: `link/..` isn't where it seems to be.
     // Windows: `C:x` is `x` in the folder that drive stands in.
     const rest = process.platform === "win32" ? v.replace(/^[A-Za-z]:/, "") : v, own = rest === v ? null : openablePath(v);
-    return bases.flatMap((b) => { const [p, ...ways] = placesOf(b + path.sep + rest, seen); return [path.resolve(p), ...ways, ...(own ? [path.resolve(b, own)] : [])]; });
+    return bases.flatMap((b) => { const [p, ...ways] = placesOf(joinedPath(b, rest), seen); return [path.resolve(p), ...ways, ...(own ? [path.resolve(b, own)] : [])]; });
   }))];
 }
 
@@ -749,6 +769,7 @@ function normalizeForMatch(s: unknown): string {
 }
 
 function _fileToolVerdict(input: Record<string, unknown>, cwd: string | null, opts: GuardOpts): string | null {
+  const ctx = _guardCtx(opts); // first: it says which shares are in use, before any path is looked at
   // Cheap pass first; past its bounds (padding, deep nesting) walk the whole
   // call, so the bound limits work, never coverage.
   let walked = _argStrings(input, WALK_MAX_DEPTH, WALK_MAX_STRINGS);
@@ -768,7 +789,6 @@ function _fileToolVerdict(input: Record<string, unknown>, cwd: string | null, op
   }
   if (baseSet.size > MAX_BASES) return `Arguments:       too many directories to inspect`;
   const bases = [...baseSet];
-  const ctx = _guardCtx(opts);
   for (const [key, value] of walked.pairs) {
     if (PATH_ARG_RE.test(key)) {
       for (const v of Array.isArray(value) ? value : [value]) {

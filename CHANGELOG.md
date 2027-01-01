@@ -4,6 +4,36 @@ All notable changes to the Gryphon Obsidian plugin are documented here. Format f
 
 > **Project history:** This plugin was originally developed as **Hermes** through pre-1.0 milestones and was briefly published under that name at v1.0.0. It was renamed to **Gryphon** in 2026-04 to avoid confusion with the unrelated Hermes agentic system. The Gryphon v1.0.0 release is the same code as the Hermes v1.0.0 release with a name change. CHANGELOG entries below referencing "Hermes" reflect what the project was called at the time of those releases.
 
+## [2.14.8] — 2027-01-01
+
+### Security
+
+- **On Windows, Gryphon's checks could contact another computer before you were asked.**
+  - Problem: Gryphon looks at a path before the assistant may use it. On Windows a path can name another computer (`\\computer\share\file`), and looking whether such a file exists already makes Windows contact that computer, usually with a sign-in in your name. A web page or a note from somebody else could make the assistant name such a path.
+  - Since 2.14.5 this also happened with paths that mean a place on your own computer, for example `/dev/null` in a command: Windows was asked for a computer called `dev`. Such a check could take seconds, and a command or a file was then refused for the wrong reason. Links behind such a path weren't followed.
+  - A vault's settings file can name the program of an assistant. If that program was on another computer, Gryphon looked for it before you had confirmed it: as soon as the chat was opened, which Obsidian does by itself if the chat was open in that vault before. If the other computer didn't answer, Obsidian stood still for about 20 seconds.
+  - Now: a path that names another computer or a device, or leads there over a link, isn't looked for before you have answered, unless it's on a share that your vault, your profile or a program you confirmed already uses. A path that starts with one slash stays on your computer, and links behind it are followed.
+  - Affected: Windows only. Paths that name another computer: 2.10.0 to 2.14.7. The program in a vault's settings: 2.11.0 to 2.14.7. Paths with one slash: 2.14.5 to 2.14.7. macOS and Linux aren't affected.
+  - What to do: update. If you have worked on Windows with web pages or vaults from people you don't know, with one of these versions, you can change your Windows password to be safe.
+- **On Windows, a tool could be pointed at Gryphon's own folder without being refused.**
+  - Problem: the folder with your API keys and chats is closed to the assistant. Written as `\??\C:\…`, a path to it wasn't recognised. Some programs on Windows open a file by such a path, for example a tool of an MCP server that is written in Python or .NET.
+  - Now: such a path is judged like the usual one.
+  - Affected: Windows only, 2.14.4 to 2.14.7 for reading that folder, 2.10.0 to 2.14.7 for writing to Gryphon's list of approved servers. macOS and Linux aren't affected by it.
+  - What to do: update. If an MCP server on your Windows computer works with files and the assistant has read web pages, notes or vaults from people you don't know, you can replace your API keys to be safe.
+- **A question about one path no longer hides what else a call does.** The most serious point comes first, and the others are named with it.
+
+### Changed
+
+- **On Windows, Gryphon asks before the assistant opens a path on another computer,** also for reading and in commands. If your vault lies on a network drive, paths on that drive's share work as before.
+- Not covered: in a command, Gryphon sees only what is written there. A path put together from variables, or written in an unusual way, can be missed.
+- Not covered: a drive letter that you have connected to a network drive counts as your own computer. A command that only reads through a link in your vault isn't asked about by this rule.
+- Not covered: if Gryphon's own folder or settings file in a vault is a link to another computer, it is followed before you are asked. Obsidian has read both by then.
+- There are rarer ways to name a place on another computer that Gryphon doesn't ask about yet. The next version deals with them.
+- Obsidian itself may follow a link in a vault when it opens it, also one that leads to another computer. Gryphon can't change that.
+- Updated `ws` to 8.23.4, a library that the packages of OpenAI and Google bring along: four security warnings of December 30 and 31. Gryphon itself opens no WebSocket connection, which is what the library is for.
+
+Nothing else is different from 2.14.7. The license is the one of 2.14.6: free for noncommercial use only.
+
 ## [2.14.7] — 2026-12-30
 
 ### Changed

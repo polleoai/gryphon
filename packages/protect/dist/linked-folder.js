@@ -52,6 +52,7 @@ const crypto = __importStar(require("crypto"));
 const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
 const mcpApprovals = __importStar(require("./mcp-approvals"));
+const near_disk_1 = require("./near-disk");
 const path_follow_1 = require("./path-follow");
 const NAME = "Gryphon's folder, a link out of this vault";
 exports.NAME = NAME;
@@ -81,6 +82,7 @@ function _real(p) {
 const _within = (dir, p) => { const rel = path.relative(dir, p); return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); };
 /** Where `place` really is, if that isn't in the vault; null when it is, or when there is no such thing. */
 function outside(vaultRoot, place) {
+    (0, near_disk_1.useShareOf)(vaultRoot);
     const root = _real(vaultRoot), real = _real(place);
     return root && real && !_within(root, real) ? real : null;
 }

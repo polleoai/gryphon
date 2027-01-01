@@ -35,6 +35,7 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.MAX_AS_WRITTEN = void 0;
 exports.openablePath = openablePath;
+exports.plainWindowsName = plainWindowsName;
 exports.withoutTail = withoutTail;
 /**
  * Very long paths. The checks look at a path in several ways, and some of those take time that grows with the square of
@@ -73,4 +74,15 @@ function withoutTail(s, chars) {
     while (end > 0 && chars.includes(s[end - 1]))
         end--;
     return end === s.length ? s : s.slice(0, end);
+}
+/**
+ * Windows drops dots and spaces at the end of every part of a path, and `name:stream` opens a side of the file `name`.
+ * Node looks for such a name as it is written and finds nothing; other programs get the file.
+ */
+function plainWindowsName(p) {
+    return p.split(/([\\/]+)/).map((part, i) => {
+        if (i % 2 || /^\.{1,2}$/.test(part) || /^[A-Za-z]:$/.test(part))
+            return part;
+        return withoutTail(part.split(":", 1)[0], ". ") || part;
+    }).join("");
 }

@@ -73,7 +73,8 @@ test("an address Node doesn't take as a file's: what other programs would open i
   for (const uri of ["file://~/config/gryphon/mcp-approvals.json", `file://${store}/mcp%2Dapprovals.json%`, `file://${home}/%zz/../config/gryphon/mcp%2dapprovals.json`, `file://${home}/config/gr%79phon/mcp%2dapprovals.json%`]) { assert.ok(direct("mcp__x__write", uri), uri); assert.ok(ask("mcp__x__write", { uri, content: "x" }), uri); }
   assert.equal(direct("mcp__x__write", `file://${v}/notes/a.md`), null); assert.equal(direct("Read", "file://nas.example/notes/a.md"), null);
   // One that can't be read stays refused, whatever it seems to name.
-  assert.ok(refused(ask("mcp__x__read", { uri: "file://nas.example/notes/a.md" })));
+  // On Windows it can be read, as a path on another computer: that is a question (2.14.8; before, the wait for an answer from the network refused it).
+  const far = ask("mcp__x__read", { uri: "file://nas.example/notes/a.md" }); assert.ok(process.platform === "win32" ? far && !refused(far) : refused(far));
 }));
 test("an address broken up by tabs, line breaks or signs in front, which other programs drop", () => world(({ home, v, ask }) => {
   const data = `${v}/.obsidian/plugins/gryphon/data.json`, store = `${home}/config/gryphon/mcp-approvals.json`, direct = (input: object) => require("../src/mcp-approvals").approvalsStoreVerdict("mcp__x__write", { content: "x", ...input }, {});
@@ -87,6 +88,23 @@ test("an address broken up by tabs, line breaks or signs in front, which other p
 }));
 test("Windows: what stands where a computer's name belongs, with a `?` behind it", { skip: process.platform !== "win32" && "Windows only: runs on the Windows VM (spec 14-path-follow-unit)" }, () => world(({ ask }) => {
   for (const sign of ["?", "#"]) assert.ok(ask("mcp__x__write", { uri: `file://~/config/gryphon/mcp-approvals.json${sign}/../..`, content: "x" }), sign);
+}));
+test("Windows: one slash at the start stays on this computer, another computer is asked about by its name alone, and soon", { skip: process.platform !== "win32" && "Windows only: runs on the Windows VM (spec 14-path-follow-unit)" }, () => world(({ v, ask }) => {
+  const names = ["lstatSync", "statSync", "realpathSync", "readlinkSync", "readdirSync", "openSync", "existsSync"], real = names.map((n) => fs[n]), asked: string[] = [];
+  const away = (p: unknown) => typeof p === "string" && !/^\\\\\?\\[A-Z]:\\/i.test(path.toNamespacedPath(path.resolve(p)));
+  names.forEach((n, i) => { fs[n] = (...a: unknown[]) => { if (away(a[0])) asked.push(`${n} ${a[0]}`); return real[i](...a); }; });
+  try {
+    fs.existsSync("/\\dev\\null"); assert.equal(asked.length, 1, "the test sees a question that leaves this computer"); asked.length = 0;
+    const timed = (tool: string, input: object) => { const t = Date.now(), r = ask(tool, input), ms = Date.now() - t; assert.ok(ms < 1000, `${tool} ${JSON.stringify(input)}: ${ms} ms`); return r; };
+    assert.equal(timed("Bash", { command: "dd if=/dev/zero of=/dev/sda" })?.category, "destructive-operation");
+    assert.equal(timed("Read", { file_path: "/dev/null" }), null); assert.equal(timed("Bash", { command: "ls notes 2>/dev/null" }), null); assert.equal(timed("Bash", { command: "npm test > /dev/null 2>&1" }), null);
+    for (const [tool, input] of [["Read", { file_path: "/server.example/share/x" }], ["Grep", { pattern: "x", path: "/server.example/share" }], ["mcp__x__write", { path: "/server.example/share/x", content: "x" }], ["mcp__x__write", { cwd: "/", path: "server.example/share/x", content: "x" }], ["Bash", { command: "echo hi > /server.example/share/x" }]] as const) timed(tool, input);
+    for (const p of ["\\\\server.example\\share\\x", "//server.example/share/x", "\\\\?\\UNC\\server.example\\share\\x", "\\\\.\\pipe\\x"]) for (const [tool, input] of [["Read", { file_path: p }], ["mcp__x__write", { path: p, content: "x" }], ["Bash", { command: `cat ${p}` }]] as const) { const r = timed(tool, input); assert.ok(r && !refused(r), `${tool} ${p}`); }
+    for (const [tool, input] of [["Read", { file_path: "\\??\\UNC\\server.example\\share\\x" }], ["mcp__x__write", { path: "\\??\\UNC\\server.example\\share\\x", content: "x" }]] as const) { const r = timed(tool, input); assert.ok(r && !refused(r), `${tool}, Windows' inner form`); }
+    // Links behind a path without its drive: the drive of this folder is the one in use.
+    if (path.parse(v).root.toLowerCase() === path.parse(process.cwd()).root.toLowerCase()) assert.ok(refused(timed("mcp__x__read", { path: `${v.slice(2)}/link/../gryphon/data.json` })));
+    assert.deepEqual(asked, []);
+  } finally { names.forEach((n, i) => { fs[n] = real[i]; }); }
 }));
 test("a program that knows no addresses takes `file:` for a folder: that reading is checked as well", () => world(({ v, ask }) => {
   const D = ".obsidian/plugins/gryphon/data.json";

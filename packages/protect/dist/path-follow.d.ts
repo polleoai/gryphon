@@ -8,6 +8,8 @@ interface Seen {
     linked: boolean;
 }
 declare const newSeen: () => Seen;
+/** `dir` and `name` as one path. On Windows a root can end in either slash: `/` and `\\` together would name another computer. */
+declare const _joined: (dir: string, name: string) => string;
 /** The absolute path `p` with its links and its `..` followed in turn, or null when that can't be known here. */
 declare function followed(p: string, seen?: Seen): string | null;
 /**
@@ -25,7 +27,9 @@ declare function fileAddress(text: string): string | null;
  * `#` or `?`, some only take `file://` away and keep the rest, so it's both.
  */
 declare function pathsInAddress(address: string): string[];
+/** Whether an argument names another computer or a device by its text, as a path or as an address. */
+declare function namesAway(value: string): boolean;
 /** Whether a `file:` address names a file on this computer for certain. */
 declare function readableAddress(address: string): boolean;
-export { fileAddress, readableAddress, followed, placesOf, pathsInAddress, newSeen, UNCLEAR };
+export { fileAddress, readableAddress, namesAway, _joined as joinedPath, followed, placesOf, pathsInAddress, newSeen, UNCLEAR };
 export type { Seen };

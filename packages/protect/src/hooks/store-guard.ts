@@ -27,6 +27,7 @@
  */
 
 import { approvalsStoreVerdict } from "../mcp-approvals";
+import { useShareOf } from "../near-disk";
 import { normalizeAntigravityInput, buildHookDecision } from "./common/dialects";
 
 // The hook payload fields read below (after Antigravity normalisation).
@@ -96,6 +97,8 @@ async function main() {
   }
   // `tool` is a string here, so `payload` is an object.
   const payloadCwd = (payload as { cwd?: unknown }).cwd;
+  // The folder the CLI itself works in, not one a call names: if it lies on a network share, that share is in use.
+  useShareOf(process.cwd());
   const verdict = approvalsStoreVerdict(tool, toolInput as Record<string, unknown>, {
     // CLIs run hooks from the agent's cwd; use it when the payload has none,
     // so a relative path still resolves somewhere.

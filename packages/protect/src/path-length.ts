@@ -33,4 +33,15 @@ function withoutTail(s: string, chars: string): string {
   return end === s.length ? s : s.slice(0, end);
 }
 
-export { openablePath, withoutTail, MAX_AS_WRITTEN };
+/**
+ * Windows drops dots and spaces at the end of every part of a path, and `name:stream` opens a side of the file `name`.
+ * Node looks for such a name as it is written and finds nothing; other programs get the file.
+ */
+function plainWindowsName(p: string): string {
+  return p.split(/([\\/]+)/).map((part, i) => {
+    if (i % 2 || /^\.{1,2}$/.test(part) || /^[A-Za-z]:$/.test(part)) return part;
+    return withoutTail(part.split(":", 1)[0], ". ") || part;
+  }).join("");
+}
+
+export { openablePath, plainWindowsName, withoutTail, MAX_AS_WRITTEN };

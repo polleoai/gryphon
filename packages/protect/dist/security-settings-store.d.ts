@@ -143,7 +143,7 @@ declare function securityValuesOf(sec: unknown): SecurityValues;
  * per process. Gryphon's own call sites always pass a snapshot.
  */
 declare function securityInputsOf(holder: unknown): Record<string, unknown>;
-type CliPathRejectReason = "relative" | "missing" | "not-a-file" | "not-executable" | "inside-vault" | "too-old";
+type CliPathRejectReason = "relative" | "missing" | "not-a-file" | "not-executable" | "inside-vault" | "too-old" | "another-computer";
 declare class CliPathRejectedError extends Error {
     key: ExecutableKey;
     value: string;
@@ -155,8 +155,10 @@ declare class CliPathRejectedError extends Error {
  * realpath (the thing to spawn), or why it can't be used. The configured
  * path AND its realpath must both be outside the vault: an in-vault symlink
  * to an outside binary could be re-pointed by sync.
+ * `suggested`: the path comes from the vault's settings file and nobody has said yes to it yet, so another computer
+ * it names isn't contacted (near-disk.ts).
  */
-declare function validateCliPath(value: unknown, vaultRoot: string | null | undefined, platform?: string): {
+declare function validateCliPath(value: unknown, vaultRoot: string | null | undefined, platform?: string, suggested?: boolean): {
     ok: true;
     configured: string;
     real: string;

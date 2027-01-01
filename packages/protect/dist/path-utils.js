@@ -58,7 +58,7 @@ exports.resolveActivePatterns = resolveActivePatterns;
  */
 const path = __importStar(require("path"));
 const path_length_1 = require("./path-length");
-const fs = __importStar(require("fs"));
+const disk = __importStar(require("./near-disk"));
 class PathOutsideVaultError extends Error {
     requested;
     vaultRoot;
@@ -86,7 +86,8 @@ function resolveVaultPath(requested, vaultRoot) {
         throw new TypeError("resolveVaultPath: vaultRoot must be a string");
     }
     const root = path.resolve(vaultRoot);
-    const realRoot = fs.realpathSync(root);
+    disk.useShareOf(root);
+    const realRoot = disk.realpathSync(root);
     // Resolve relative against vault root; absolute paths normalize as-is.
     const openable = (0, path_length_1.openablePath)(requested);
     if (openable === null)
@@ -108,7 +109,7 @@ function resolveVaultPath(requested, vaultRoot) {
     // escape before any write happens.
     const suffix = [];
     let cursor = candidate;
-    while (!fs.existsSync(cursor)) {
+    while (!disk.existsSync(cursor)) {
         const parent = path.dirname(cursor);
         if (parent === cursor) {
             // Reached filesystem root without finding any existing ancestor —
@@ -121,7 +122,7 @@ function resolveVaultPath(requested, vaultRoot) {
     }
     let realCursor;
     try {
-        realCursor = fs.realpathSync(cursor);
+        realCursor = disk.realpathSync(cursor);
     }
     catch {
         // Broken symlink or transient error — treat as escape (fail closed).

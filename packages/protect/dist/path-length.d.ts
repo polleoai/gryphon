@@ -3,4 +3,9 @@ declare const MAX_AS_WRITTEN = 4096;
 declare function openablePath(p: string): string | null;
 /** Without the characters of `chars` at its end. A pattern (`/x+$/`) takes the square of the length for this. */
 declare function withoutTail(s: string, chars: string): string;
-export { openablePath, withoutTail, MAX_AS_WRITTEN };
+/**
+ * Windows drops dots and spaces at the end of every part of a path, and `name:stream` opens a side of the file `name`.
+ * Node looks for such a name as it is written and finds nothing; other programs get the file.
+ */
+declare function plainWindowsName(p: string): string;
+export { openablePath, plainWindowsName, withoutTail, MAX_AS_WRITTEN };

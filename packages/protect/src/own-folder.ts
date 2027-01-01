@@ -10,8 +10,9 @@
  */
 import * as fs from "fs";
 import * as path from "path";
+import * as disk from "./near-disk";
 import { fileId, isWithinIds } from "./path-identity";
-import { withoutTail } from "./path-length";
+import { plainWindowsName, withoutTail } from "./path-length";
 
 const CONFIG_DIR = `.obsidian`;
 const MAX_ENTRIES = 2000;
@@ -37,28 +38,18 @@ interface OwnFolder {
   leavesOut(full: string, isDirectory: boolean): boolean;
 }
 
-/**
- * Windows drops dots and spaces at the end of every part of a path, and `name:stream` opens a side of the file `name`.
- * Node looks for such a name as it is written and finds nothing; other programs get the file.
- */
-function plainWindowsName(p: string): string {
-  return p.split(/([\\/]+)/).map((part, i) => {
-    if (i % 2 || /^\.{1,2}$/.test(part) || /^[A-Za-z]:$/.test(part)) return part;
-    return withoutTail(part.split(":", 1)[0], ". ") || part;
-  }).join("");
-}
 const _variants = (p: string) => (process.platform === "win32" ? [...new Set([p, plainWindowsName(p)])] : [p]);
 
 const _name = (p: string) => withoutTail(path.normalize(p).normalize("NFC").toLowerCase(), "\\/");
 /** The path, and the one its links lead to. */
 function _ways(p: string): string[] {
   const out = [path.normalize(p)];
-  try { const real = fs.realpathSync(p); if (real !== out[0]) out.push(real); } catch { /* not there: by its name alone */ }
+  try { const real = disk.realpathSync(p); if (real !== out[0]) out.push(real); } catch { /* not there: by its name alone */ }
   return out;
 }
 const _names = (p: string): string[] => _ways(p).map(_name);
 const _under = (p: string, dir: string) => p === dir || p.startsWith(dir + path.sep);
-function _entries(dir: string): string[] { try { return fs.readdirSync(dir).slice(0, MAX_ENTRIES); } catch { return []; } }
+function _entries(dir: string): string[] { try { return disk.readdirSync(dir).slice(0, MAX_ENTRIES); } catch { return []; } }
 const _present = (xs: Array<string | null>) => new Set(xs.filter((x): x is string => !!x));
 
 type HostLike = {
@@ -74,9 +65,9 @@ const _ids = (host: HostLike | null | undefined): string[] => [...new Set(["gryp
 const _listed = new Map<string, { at: number; names: string[] }>();
 function _directories(dir: string): string[] {
   try {
-    const at = fs.statSync(dir).mtimeMs, known = _listed.get(dir);
+    const at = disk.statSync(dir).mtimeMs, known = _listed.get(dir);
     if (known && known.at === at) return known.names;
-    const names = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() || e.isSymbolicLink()).map((e) => e.name);
+    const names = disk.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() || e.isSymbolicLink()).map((e) => e.name);
     if (_listed.size > 20_000) _listed.clear();
     if (Date.now() - at > 5000) _listed.set(dir, { at, names }); // a folder changed just now can change again within the same tick
     return names;
@@ -117,17 +108,17 @@ const _BOTH_KEYS: Look = (text) => text.includes('"anthropicApiKey"') && text.in
 const _ANY_KEY: Look = (text) => /"\w{0,40}api_?key"/i.test(text.toString("latin1"));
 /** Whether a file is a copy of Gryphon's settings under any name a sync program or a backup gives it, or a link to one. */
 function _isSettingsCopy(file: string): boolean {
-  try { return (_settingsName(file) || (fs.lstatSync(file).isSymbolicLink() && _settingsName(fs.realpathSync(file)))) && _finds(file, _BOTH_KEYS); } catch { return false; }
+  try { return (_settingsName(file) || (disk.lstatSync(file).isSymbolicLink() && _settingsName(disk.realpathSync(file)))) && _finds(file, _BOTH_KEYS); } catch { return false; }
 }
 /** Whether `look` finds keys in a file, whatever it is called. */
 function _finds(file: string, look: Look): boolean {
   let fd = -1;
   try {
-    const st = fs.statSync(file);
+    const st = disk.statSync(file);
     if (!st.isFile()) return false;
     const key = (look === _ANY_KEY ? "any " : "") + file, known = _read.get(key);
     if (known && known.at === st.ctimeMs && known.size === st.size) return known.copy;
-    fd = fs.openSync(file, "r");
+    fd = disk.openSync(file, "r");
     const room = Buffer.allocUnsafe(Math.min(st.size, MAX_SETTINGS_BYTES)), text = room.subarray(0, fs.readSync(fd, room, 0, room.length, 0)); // bytes: making text of them takes ten times as long
     const copy = look(text);
     if (_read.size > 20_000) _read.clear();
@@ -147,7 +138,7 @@ const _CHATS = /chat-history|provenance\.json/i;
  */
 function _isGryphons(dir: string, named: boolean): boolean {
   let entries: fs.Dirent[];
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return false; }
+  try { entries = disk.readdirSync(dir, { withFileTypes: true }); } catch { return false; }
   const files = entries.filter((e) => !e.isDirectory()).map((e) => e.name);
   for (const e of entries.filter((x) => x.isDirectory()).slice(0, 100)) files.push(..._entries(path.join(dir, e.name)).map((n) => path.join(e.name, n)));
   if (named && files.some((n) => /^data\.json/i.test(n))) return true;
@@ -173,6 +164,7 @@ function ownFolders(vaultRoot: string, plugin: unknown): string[] {
 
 function ownFolder(ctx: { vaultRoot?: unknown; plugin?: unknown } | null | undefined): OwnFolder {
   const vaultRoot = ctx && typeof ctx.vaultRoot === "string" && ctx.vaultRoot ? path.resolve(ctx.vaultRoot) : "";
+  disk.useShareOf(vaultRoot);
   if (!vaultRoot) return { holds: () => false, above: () => false, otherSettings: () => false, otherFolder: () => false, leavesOut: () => false };
   const dirs = ownFolders(vaultRoot, ctx && ctx.plugin);
   const dirIds = _present(dirs.map(fileId)), dirNames = [...new Set(dirs.flatMap(_names))];
@@ -184,7 +176,7 @@ function ownFolder(ctx: { vaultRoot?: unknown; plugin?: unknown } | null | undef
     return up;
   }))];
   const betweenIds = _present(between.map(fileId)), betweenNames = new Set(between.flatMap(_names)), rootNames = new Set(_names(vaultRoot));
-  const others = [...new Set(dirs.map((d) => path.dirname(d)))].flatMap((d) => _entries(d).map((n) => path.join(d, n, "data.json"))).filter((f) => fs.existsSync(f));
+  const others = [...new Set(dirs.map((d) => path.dirname(d)))].flatMap((d) => _entries(d).map((n) => path.join(d, n, "data.json"))).filter((f) => disk.existsSync(f));
   const otherIds = _present(others.map(fileId)), otherNames = new Set(others.flatMap(_names));
   const otherDirIds = _present(others.map((f) => fileId(path.dirname(f)))), otherDirNames = new Set(others.flatMap((f) => _names(path.dirname(f))));
 
@@ -208,7 +200,7 @@ function ownFolder(ctx: { vaultRoot?: unknown; plugin?: unknown } | null | undef
     const queue = [top];
     for (let i = 0; i < queue.length && i < MAX_ENTRIES; i++) {
       let entries: fs.Dirent[];
-      try { entries = fs.readdirSync(queue[i], { withFileTypes: true }); } catch { continue; }
+      try { entries = disk.readdirSync(queue[i], { withFileTypes: true }); } catch { continue; }
       for (const e of entries) {
         const full = path.join(queue[i], e.name);
         if (e.isDirectory()) { if (isCopy(full)) return true; if (e.name !== "node_modules" && e.name !== ".git") queue.push(full); }
@@ -217,7 +209,12 @@ function ownFolder(ctx: { vaultRoot?: unknown; plugin?: unknown } | null | undef
     }
     return false;
   };
+  // On another computer nothing is looked for (near-disk.ts). Its name can stand for this one, so there the names decide.
+  const tails = [...new Set([...dirs.filter((d) => _under(d, vaultRoot)).map((d) => _name(path.sep + path.relative(vaultRoot, d))), ...lower.map((id) => `${path.sep}plugins${path.sep}${id}`)])];
+  /** The folders between a vault and Gryphon's, as the end of such a path: `\\.obsidian`, `\\.obsidian\\plugins`. */
+  const folders = [...new Set(tails.filter((t) => !t.startsWith(`${path.sep}plugins${path.sep}`)).flatMap((t) => { const parts = t.split(path.sep).slice(1); return parts.slice(0, -1).map((_, i) => path.sep + parts.slice(0, i + 1).join(path.sep)); }))];
   const holds = (p: string): boolean => _variants(p).some((v) => {
+    if (disk.isAway(v)) { const here = disk.perhapsHere(v); if (here !== null && holds(here)) return true; const n = _name(v) + path.sep; return tails.some((t) => n.includes(t + path.sep)) || (/~\d/.test(n) && lower.some((id) => n.includes(path.sep + id + path.sep))); }
     if (dirIds.size && isWithinIds(v, dirIds)) return true;
     const id = fileId(v);
     if (id && fileIds.has(id)) return true;
@@ -229,7 +226,8 @@ function ownFolder(ctx: { vaultRoot?: unknown; plugin?: unknown } | null | undef
   });
   return {
     holds,
-    above: (written) => _variants(written).some((p) => {
+    above: (written) => [written, disk.perhapsHere(written)].filter((x): x is string => x !== null).flatMap(_variants).some((p) => {
+      if (disk.isAway(p)) { const n = _name(p); return folders.some((f) => n.endsWith(f)); }
       const names = _names(p);
       if (names.some((n) => rootNames.has(n))) return false;
       if (names.some(inVault)) return is(p, betweenIds, betweenNames) || copyBelow(p);

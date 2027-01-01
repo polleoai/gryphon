@@ -14,15 +14,15 @@
  * Node builtins only: this module is bundled into the store-guard hook.
  * Callers keep their string checks too; this only ever adds a refusal.
  */
-import * as fs from "fs";
 import * as path from "path";
+import * as disk from "./near-disk";
 
 const MAX_WALK = 128;
 
 /** "dev:ino" of an existing path (following symlinks), or null. */
 function fileId(p: string): string | null {
   try {
-    const st = fs.statSync(p, { bigint: true });
+    const st = disk.statSync(p, { bigint: true });
     // A filesystem that reports inode 0 (some network / FAT mounts) has no
     // usable identity — comparing it would match unrelated files.
     if (st.ino === BigInt(0)) return null;

@@ -208,6 +208,7 @@ function reportCliPathRejected(rejected) {
     const why = {
         "missing": "it no longer exists",
         "inside-vault": "it's inside this vault",
+        "another-computer": "it's on another computer",
         "not-executable": "it isn't executable",
         "not-a-file": "it's a folder",
         "relative": "it isn't a full path",
@@ -424,11 +425,13 @@ class ConfirmVaultSecurityModal extends obsidian_1.Modal {
         // full path it resolves to, and say so plainly when it can't be used.
         for (const key of this.pathKeys) {
             const value = (this.host.settings && this.host.settings[key]);
-            const v = validateCliPath(value, scope && scope.vaultKey);
+            const v = validateCliPath(value, scope && scope.vaultKey, undefined, true);
             const shown = gryphon_protect_1.mcpApprovals.displaySafe(v.ok ? v.real : String(value));
             let text = `${cliPathLabel(key)} program: ${shown}`;
             if (!v.ok && v.reason === "inside-vault")
                 text += " — this file is inside this vault, so Gryphon won't run it.";
+            else if (!v.ok && v.reason === "another-computer")
+                text += " — this program is on another computer. Confirm it only if you know that computer.";
             else if (!v.ok)
                 text += " — Gryphon can't use this location.";
             list.createEl("li", { text });

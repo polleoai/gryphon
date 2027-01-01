@@ -3,9 +3,9 @@
  * Some programs go by the paper, some by the disk, so both are checked. The way over the disk is followed here part by
  * part, without asking the system for the whole path: so its length doesn't matter, and `/proc` is seen on the way.
  */
-import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath } from "url";
+import * as disk from "./near-disk";
 import { MAX_AS_WRITTEN, openablePath } from "./path-length";
 
 /** Stands for a path whose end can't be known here: it leads through another process's folder, or in circles. */
@@ -23,12 +23,14 @@ function _linkAt(p: string, seen: Seen): string | null {
   if (p.length > MAX_AS_WRITTEN) return null;
   let to = seen.links.get(p);
   if (to === undefined) {
-    try { to = fs.lstatSync(p).isSymbolicLink() ? fs.readlinkSync(p) : null; } catch { to = null; }
+    try { to = disk.lstatSync(p).isSymbolicLink() ? disk.readlinkSync(p) : null; } catch { to = null; }
     seen.links.set(p, to);
   }
   return to;
 }
 const _parts = (p: string) => p.split(path.sep === "\\" ? /[\\/]/ : "/");
+/** `dir` and `name` as one path. On Windows a root can end in either slash: `/` and `\\` together would name another computer. */
+const _joined = (dir: string, name: string) => (/[\\/]$/.test(dir) && (path.sep === "\\" || dir.endsWith("/")) ? dir + name : dir + path.sep + name);
 const _hasUp = (p: string) => /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(p);
 
 /** The absolute path `p` with its links and its `..` followed in turn, or null when that can't be known here. */
@@ -43,7 +45,7 @@ function followed(p: string, seen: Seen = newSeen()): string | null {
     const part = todo.pop() as string;
     if (part === "" || part === ".") continue;
     if (part === "..") { if (at.length) { at.pop(); ways.pop(); } continue; }
-    const up = ways[ways.length - 1], way = up.length > MAX_AS_WRITTEN ? up : up.endsWith(path.sep) ? up + part : up + path.sep + part;
+    const up = ways[ways.length - 1], way = up.length > MAX_AS_WRITTEN ? up : _joined(up, part);
     if (root === "/" && at.length === 2 && at[0] === "proc" && /^(?:cwd|root|fd|task)$/.test(part)) return null;
     const to = _linkAt(way, seen);
     if (to === null) { at.push(part); ways.push(way); continue; }
@@ -56,7 +58,7 @@ function followed(p: string, seen: Seen = newSeen()): string | null {
       todo.push(..._parts(to.slice(top.length)).reverse());
     } else todo.push(..._parts(to).reverse());
   }
-  return (root.endsWith(path.sep) || !at.length ? root : root + path.sep) + at.join(path.sep);
+  return at.length ? _joined(root, at.join(path.sep)) : root;
 }
 
 /**
@@ -68,7 +70,10 @@ function placesOf(p: string, seen: Seen = newSeen()): string[] {
   const short = openablePath(p), way = followed(p, seen);
   const out = [short ?? path.resolve(p).slice(0, MAX_AS_WRITTEN)];
   if (way === null) out.push(UNCLEAR);
-  else if (_hasUp(p) || (seen.linked && !fs.existsSync(p))) out.push(short === null ? way.slice(0, MAX_AS_WRITTEN) : way);
+  else if (_hasUp(p) || (seen.linked && !disk.existsSync(p))) out.push(short === null ? way.slice(0, MAX_AS_WRITTEN) : way);
+  // Over the network name of a computer that may be this one: the same place on this drive, with its links and its `..`.
+  const here = disk.perhapsHere(p);
+  if (here !== null) out.push(...placesOf(here, seen));
   return [...new Set(out)];
 }
 
@@ -97,8 +102,18 @@ function pathsInAddress(address: string): string[] {
   }).map((p) => (process.platform === "win32" ? p.replace(/^[\\/](?=[A-Za-z]:)/, "") : p.replace(/\\/g, "/")));
 }
 
+/** Whether an argument names another computer or a device by its text, as a path or as an address. */
+function namesAway(value: string): boolean {
+  const written = [value, value.trim()], address = fileAddress(value);
+  if (address !== null) {
+    written.push(...pathsInAddress(address));
+    try { written.push(fileURLToPath(address)); } catch { /* as written */ }
+  }
+  return written.some((v) => path.isAbsolute(v) && disk.isAway(v));
+}
+
 /** Whether a `file:` address names a file on this computer for certain. */
 function readableAddress(address: string): boolean { try { return !!fileURLToPath(address); } catch { return false; } }
 
-export { fileAddress, readableAddress, followed, placesOf, pathsInAddress, newSeen, UNCLEAR };
+export { fileAddress, readableAddress, namesAway, _joined as joinedPath, followed, placesOf, pathsInAddress, newSeen, UNCLEAR };
 export type { Seen };

@@ -20,7 +20,7 @@
 
 import * as path from "path";
 import { openablePath } from "./path-length";
-import * as fs from "fs";
+import * as disk from "./near-disk";
 
 class PathOutsideVaultError extends Error {
   requested: string;
@@ -50,7 +50,8 @@ function resolveVaultPath(requested: string, vaultRoot: string): string {
   }
 
   const root = path.resolve(vaultRoot);
-  const realRoot = fs.realpathSync(root);
+  disk.useShareOf(root);
+  const realRoot = disk.realpathSync(root);
   // Resolve relative against vault root; absolute paths normalize as-is.
   const openable = openablePath(requested);
   if (openable === null) throw new Error("The path is too long.");
@@ -73,7 +74,7 @@ function resolveVaultPath(requested: string, vaultRoot: string): string {
   // escape before any write happens.
   const suffix = [];
   let cursor = candidate;
-  while (!fs.existsSync(cursor)) {
+  while (!disk.existsSync(cursor)) {
     const parent = path.dirname(cursor);
     if (parent === cursor) {
       // Reached filesystem root without finding any existing ancestor —
@@ -87,7 +88,7 @@ function resolveVaultPath(requested: string, vaultRoot: string): string {
 
   let realCursor;
   try {
-    realCursor = fs.realpathSync(cursor);
+    realCursor = disk.realpathSync(cursor);
   } catch {
     // Broken symlink or transient error — treat as escape (fail closed).
     throw new PathOutsideVaultError(requested, root);

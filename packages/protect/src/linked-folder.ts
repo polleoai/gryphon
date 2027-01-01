@@ -11,6 +11,7 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import * as mcpApprovals from "./mcp-approvals";
+import { useShareOf } from "./near-disk";
 import { followed } from "./path-follow";
 
 const NAME = "Gryphon's folder, a link out of this vault";
@@ -35,6 +36,7 @@ const _within = (dir: string, p: string) => { const rel = path.relative(dir, p);
 
 /** Where `place` really is, if that isn't in the vault; null when it is, or when there is no such thing. */
 function outside(vaultRoot: string, place: string): string | null {
+  useShareOf(vaultRoot);
   const root = _real(vaultRoot), real = _real(place);
   return root && real && !_within(root, real) ? real : null;
 }

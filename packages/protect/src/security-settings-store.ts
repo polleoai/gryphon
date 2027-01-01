@@ -52,6 +52,7 @@
 // writable; callers reach the store through its module object so the stubs
 // take effect. Never add `module.exports` here (see no-mixed-module-syntax).
 import * as fs from "fs";
+import * as disk from "./near-disk";
 import { isWithinByIdentity } from "./path-identity";
 import { withoutTail } from "./path-length";
 import { readRegularFile, clearNonFile } from "./safe-read";
@@ -1156,7 +1157,7 @@ function securityInputsOf(holder: unknown): Record<string, unknown> {
 
 // ── CLI binary paths (issue #30, G1) ──────────────────────────────────
 
-type CliPathRejectReason = "relative" | "missing" | "not-a-file" | "not-executable" | "inside-vault" | "too-old";
+type CliPathRejectReason = "relative" | "missing" | "not-a-file" | "not-executable" | "inside-vault" | "too-old" | "another-computer";
 
 /** Thrown by setMachineCliPath only; resolveCliPath never throws. */
 const CLI_PATH_PRODUCT: Record<string, string> = {
@@ -1185,6 +1186,7 @@ const CLI_PATH_REASON_TEXT: Record<CliPathRejectReason, string> = {
   "missing": "no file exists there",
   "not-a-file": "that's a folder, not a program",
   "not-executable": "that file isn't executable",
+  "another-computer": "it's on another computer, and Gryphon doesn't look there before you confirm it",
   "inside-vault": "it's inside this vault, and files in a vault can change when the vault syncs",
   "too-old": "that version is too old",
 };
@@ -1223,7 +1225,7 @@ function _vaultRoots(vaultRoot: string | null | undefined): string[] {
 }
 
 function _samePath(a: string, b: string): boolean {
-  const real = (p: string) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  const real = (p: string) => { try { return disk.realpathSync(p); } catch { return path.resolve(p); } };
   return _norm(real(a)) === _norm(real(b));
 }
 
@@ -1232,17 +1234,23 @@ function _samePath(a: string, b: string): boolean {
  * realpath (the thing to spawn), or why it can't be used. The configured
  * path AND its realpath must both be outside the vault: an in-vault symlink
  * to an outside binary could be re-pointed by sync.
+ * `suggested`: the path comes from the vault's settings file and nobody has said yes to it yet, so another computer
+ * it names isn't contacted (near-disk.ts).
  */
-function validateCliPath(value: unknown, vaultRoot: string | null | undefined, platform: string = process.platform):
+function validateCliPath(value: unknown, vaultRoot: string | null | undefined, platform: string = process.platform, suggested = false):
   { ok: true; configured: string; real: string } | { ok: false; reason: CliPathRejectReason } {
   const configured = _configuredPath(value);
   if (!configured || !_isAbsoluteAnywhere(configured)) return { ok: false, reason: "relative" };
   const roots = _vaultRoots(vaultRoot);
+  disk.useShareOf(vaultRoot);
+  if (suggested && disk.leadsAway(configured)) return { ok: false, reason: "another-computer" };
   // R43-6: by string AND by file identity, so another name for the vault
   // (a symlinked folder, a macOS firmlink, a Windows UNC/8.3 spelling)
   // can't pass for "outside".
   const inVault = (p: string) => roots.some((r) => _inside(p, r)) || isWithinByIdentity(p, roots);
   if (inVault(configured)) return { ok: false, reason: "inside-vault" };
+  // The user's own choice by now, and not in the vault: its share is in use, and can be compared with the vault, too.
+  if (!suggested) { disk.useShareOf(configured); if (inVault(configured)) return { ok: false, reason: "inside-vault" }; }
   let real: string;
   try { real = fs.realpathSync(configured); } catch { return { ok: false, reason: "missing" }; }
   if (inVault(real)) return { ok: false, reason: "inside-vault" };

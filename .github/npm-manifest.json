@@ -1,12 +1,12 @@
 {
   "packages": {
     "@polleoai/gryphon-protect": {
-      "version": "2.14.7",
+      "version": "2.14.8",
       "files": {
         "LICENSE": "e2e9e983b7b176ddb143c5a11c4bcaf05d54c9ac201fd41357f5444954d23628",
         "README.md": "d3a8d53099ab0641fc5fefdc417d8f0533a462360d0282a012a630bb1e31a39f",
         "dist/attack-detector.d.ts": "54e60b6c35968b731d557505358e664979c006887b8ec268f1e76229e6d726a3",
-        "dist/attack-detector.js": "96153dc26535205b4aaeda89cb6742c1b0e50732534ccb5f3e1fd87df01eb509",
+        "dist/attack-detector.js": "f7aa8a94db38afe6ffe7e2b8046689ba95f00e0611a095a5d3b2d41cd565257a",
         "dist/cc-disallow-translator.d.ts": "65b3944fe4aa662461975ae277cacbfb595bdf3995bf4df8494427c308edd06f",
         "dist/cc-disallow-translator.js": "aba4985a32b13d3b86e1500aa93e0533d78bd347c689f016d5e0896128f7651c",
         "dist/check-scripts.d.ts": "8b94e516120a614de3fd0450c908eb2f14897733c62829945f1d0b1ddf8f8f43",
@@ -17,8 +17,8 @@
         "dist/deny-copy.js": "2b874ab7776da56f1caa924bcdb173cd1abea006adb0ae8739cacf5f267cce8c",
         "dist/generated/check-script-hashes.d.ts": "511fe05c59c61820ffca7fc4ed6061430aab2d8fb005476046d502d6c41d6d15",
         "dist/generated/check-script-hashes.js": "14ea47debc63e95ef857e3676f6aa2297a10991cc75ab45d0a824b00944861fc",
-        "dist/generated/store-guard-bundle.d.ts": "30e104c64d8b7113ac34c24b12bae073f4be2f69464bf829d40b5b6dd95b1987",
-        "dist/generated/store-guard-bundle.js": "3fe5e86699c0b480c03c5773393439e5fa21ac4c1e2e582d99a44f54b5bc83b8",
+        "dist/generated/store-guard-bundle.d.ts": "0afa89ab697ad9370707fa585dabf0f5a1f8b6005b7dea968f26e5c6e74c749d",
+        "dist/generated/store-guard-bundle.js": "9a18cbd700f3d04688f91ea38284aeac63baf68a75ce8ef701bff0d760e41a0c",
         "dist/hook-adapters/antigravity-cli.d.ts": "02ad16ffe780e6b7e017ede8500e2ee0ed6e446b186da469366bc5100c6cad70",
         "dist/hook-adapters/antigravity-cli.js": "892c69b73cea65c3ea500c0189454b438af5f8cfda15e4b2d2ad5b86caada506",
         "dist/hook-adapters/claude-code.d.ts": "21462873206cdd6180bfca974baa98c688a861c937d632bc7f581441439f3146",
@@ -40,19 +40,21 @@
         "dist/injection-patterns.d.ts": "15cd2fe6c138e2f8ea6533299fd1b7bccea75b3398b2041fe7ef592f4b588db4",
         "dist/injection-patterns.js": "e995a6bf14226fbc8cbb59cda243902be905f440c5f894d623b7ae995c273656",
         "dist/linked-folder.d.ts": "0242e253c6a03613408d419455b03bd59e9734e3da0063bb4d78ea8ae90e1c7f",
-        "dist/linked-folder.js": "dac51b2104e60d6a406517068ce80dc3dd5cc1fe35c86d95c7612bf79621e8f9",
+        "dist/linked-folder.js": "2f48062dee86e2e0f7f846c5802ccb9d9ee9c976e1bcf2cb4ed9578a85906ff1",
         "dist/mcp-approvals.d.ts": "1eb11403f7df44f3ba3aeb86e0a4e0570b6067ab0a770937a9f9fe36b0593b90",
-        "dist/mcp-approvals.js": "7ed754ffef167fe7730bf36688a47deb5d5927d098b122efa270b6470df16f15",
-        "dist/own-folder.d.ts": "079262e7bc7302f654e3901374e23cd7f25b316f9fa66bf40839c2f59baa2dfc",
-        "dist/own-folder.js": "34c63ec7ad992a65e538b5189dd3e5c27850370aff0cc149fcd05613d77b4495",
-        "dist/path-follow.d.ts": "b49f3a873e709fee2f58417e922221a182e585351ed0a0d03b840777131cfe74",
-        "dist/path-follow.js": "e327c548b44981398394e58796981a4a69dae8bfbafc75e094fad15a8975a607",
+        "dist/mcp-approvals.js": "7e8d20e2b3ee110dc734018be616b559f22d7f608fb6e86ca042568a393db0d4",
+        "dist/near-disk.d.ts": "fd29c3717ae34667b3353d72ace96589564f5f2b7e9efd1934ab40cc3579a9de",
+        "dist/near-disk.js": "64d04878a09f0eeb0c4c8f23304f2fed59f448cb2378825405dca86ba072985b",
+        "dist/own-folder.d.ts": "6c4489262dfec0894eacb440c31bc08e72e186c194ffd9588ae631b304ef690e",
+        "dist/own-folder.js": "84023755af0c14d67043fb011a4b3434acd568ded97981816292deb54fe9607e",
+        "dist/path-follow.d.ts": "e4b2094e7e3027931086e86e8b3a17e043b526a76304837f6a7321a99847065f",
+        "dist/path-follow.js": "cd890d4a6a42cd7a0a910feb82cef216364c43a80911017eb5a06d34edff27c4",
         "dist/path-identity.d.ts": "82eab2662f8593442f6bd30ae3d8e993d91372074c91e66200a0b15969d9e030",
-        "dist/path-identity.js": "5d6ee829498ca5ad12c53f14428df9c4f97cb4770b94a049d0dde83604c7db41",
-        "dist/path-length.d.ts": "ad64f6e9e370b84b9c4f7a8d03f98136f5ebae4bfa84014780ae90594a897237",
-        "dist/path-length.js": "cec9b71a4a2c4a313f184dc1ee9126908b08eac0de1d6a8d3e695f4558497357",
+        "dist/path-identity.js": "2155de9c07a8e5c41febfb955f8f2f3c46585022da160ac12e2052cc66b81659",
+        "dist/path-length.d.ts": "8f2fbde9e605bf3b6e7c2b3ac321653455af469bda954efefd669036b8ab9fdd",
+        "dist/path-length.js": "ca4cc1bc0b691c514206cde1c5a14cf5e1110be0b2bf27f6d985abde9f2b36b1",
         "dist/path-utils.d.ts": "bf3569977d0787ba5efd2596992814ce7f39ac675b9834e7b10c355da6082390",
-        "dist/path-utils.js": "88831eeacb4d51c90f1834d1574e1be4aaddf8a67a087d62230128a7c32aa0fc",
+        "dist/path-utils.js": "72c1b8be1f52a0fd28bee55befa55ce9f798d70a448d9a1fdc16e16498c4e4cb",
         "dist/permission-gate.d.ts": "d8daaff4a56b975e1ec8699d37a2c7f23b565b3765ac4e281530cf0215362946",
         "dist/permission-gate.js": "1c7f65a6bf27deaec71ecaadbe37e7a1d7763d934db9cae73d402c7fb883efb5",
         "dist/permission-ipc-server.d.ts": "9ffb1fb6b2792a78a69b7ad88f92fd01d66f76e99dbbed4ac0f3f6345fb9dcaa",
@@ -61,8 +63,8 @@
         "dist/provenance-store.js": "1ef8dae82f696ff8002da9af85cc96261d609f2116a6c3073226bf28fe087cc0",
         "dist/safe-read.d.ts": "3e962a74ec2686f0859e2cdb3c9f84415b1cd3ee647d1c5dda2ecd642a7eb5b7",
         "dist/safe-read.js": "35d4edb7a61e5ccf708f9551a76219eb0bbe2581065c9e1fb3df1045936f9790",
-        "dist/security-settings-store.d.ts": "811a32c93bfce9b18aada6d373baca8f604d27fcddd71fbeca00cf7c49e23ca7",
-        "dist/security-settings-store.js": "eba611b99aa9cc584a04e45de8201a8b19763026e9567436c49aa54e5725c40a",
+        "dist/security-settings-store.d.ts": "4ccec910b9fba87b0bc4319cb2c6b62b4788826e28452265ceafcc878c762d47",
+        "dist/security-settings-store.js": "d357a7401f34cf43a6bac7f4b0302b65fa4e161aa3d9a14eb88a91b89268a998",
         "dist/store-guard.d.ts": "f5d13dac37c459239b78bf464c0d40e1dac31fc7e5b74d9b748ab7b063ac9a4a",
         "dist/store-guard.js": "f34dc6c75508110f1ac86362566c6fb71c4f49e0a07d938ad4f44a0ab42d2e1c",
         "dist/system-prompt-hints.d.ts": "b551f7ab794637fdf60e31a90be4473cf092e27fe3eaafb81f3f7e5cc0f1319a",
@@ -77,11 +79,11 @@
         "dist/untrusted-framing.js": "1f3d66f49b1effeef8f1d2f9933487345d9b3605dcec23678145c115dc8305f1",
         "dist/win-spawn.d.ts": "176776c732392c1bf136e3835c975b46dd340a9f3f76db12c08b02a2fc2f09c8",
         "dist/win-spawn.js": "38a5a066465d5504a8babecae85f56d43c5962f919eebc3d231bf62d606d0f04",
-        "package.json": "b53ec003fbb6c866f56f070938b33bd452f4c577826c5541bbdeb5162a82200f"
+        "package.json": "554f4a767aa4c53ef82fc9476b9f77211ef046bcf4833603e6955a522ea1771c"
       }
     },
     "@polleoai/gryphon-provider-config": {
-      "version": "2.14.7",
+      "version": "2.14.8",
       "files": {
         "LICENSE": "e2e9e983b7b176ddb143c5a11c4bcaf05d54c9ac201fd41357f5444954d23628",
         "README.md": "e768f863b5ea84b2c6f5f67193654d14f75e878c08f33181fe40942d981596ca",
@@ -97,11 +99,11 @@
         "dist/pricing/openai.js": "2ea4f0f998344d7f83765a07bde747754b270d9306eb7065b875e1a412968e1f",
         "dist/registry.d.ts": "1961c57e5059275e8e885299211958b87087665e4de593996c6de9bde1187521",
         "dist/registry.js": "69c84b48fae6c4904064ef210fcaf07fe7d0287069db508f0d92c8b216b3414b",
-        "package.json": "41006ebacf600ceaff67eb63ab510d51e0ae4492c63d5722cae56784393bf302"
+        "package.json": "7ce1a8342a0ea6525acb28b18b7d0b911bc18aa778ff6f0451781f9849aaa31d"
       }
     },
     "@polleoai/gryphon-provider-runtime": {
-      "version": "2.14.7",
+      "version": "2.14.8",
       "files": {
         "LICENSE": "e2e9e983b7b176ddb143c5a11c4bcaf05d54c9ac201fd41357f5444954d23628",
         "README.md": "4902ea9795cd5b24e2061b87f2060aa4c951847ffc2b5b16c353293c9a7745be",
@@ -213,11 +215,11 @@
         "dist/utils.d.ts": "c9ba79aa30add475aa0f57c0f83e47e0d52a20ce65a9e2d37bb68828ca86a614",
         "dist/utils.js": "f2c79a0a7fd21cbc48dbfd64d4764c74e3099b027ffabd8793fa0747d090f8fc",
         "index.d.ts": "c214b71cdb58939337db9ec3d9cbdb82b70d36fdd993ea59b041479efb4f785f",
-        "package.json": "65916fe39998a37f8d6c515db32d0e6a4740cf33aa608ad862bbc6f16b2c98f0"
+        "package.json": "307127696c6686affad4555000bf1c13c51e26adb70ce338436bebe95056299b"
       }
     },
     "@polleoai/gryphon-plugin": {
-      "version": "2.14.7",
+      "version": "2.14.8",
       "files": {
         "LICENSE": "e2e9e983b7b176ddb143c5a11c4bcaf05d54c9ac201fd41357f5444954d23628",
         "README.md": "ae29980626673fd6449e9b0e94fddb94dabd0770285deea778255a949f6d63c1",
@@ -248,7 +250,7 @@
         "dist/rest-api-policy.d.ts": "3243ad9a52236af3f82ea31f531b70bf213e11e9409161addb1cbd6cd177e44f",
         "dist/rest-api-policy.js": "4137bcaba10068c6f3523acd7daeeeb2c5c2827caf2725fa4b301793bc0131e8",
         "dist/security-settings.d.ts": "9405138f3cc11134611be0be77ec6cf9ff16a06cce9882fcf915e869c9e862f6",
-        "dist/security-settings.js": "a244eb5a614d680db72690c372405e0216be107fb33218a4f60d98408321b930",
+        "dist/security-settings.js": "19ecdb6d4646b79dddd28c2a49c74241f1809ad4d71de354a35fc6ccf77f967c",
         "dist/settings-tabs.d.ts": "672353b000545420ffc1c6ba196cf47fb84bb2765a77c1ad7da782ca9c66e2ba",
         "dist/settings-tabs.js": "fd2ea09b73e4b5c3c4fe3fbd71bb8cfa084adb9455b54e10a89a6e674f391df2",
         "dist/settings-view.d.ts": "96782bf5054f12b2094e1b33939e304f3714d6440da3298cececfdc9f823b4b2",
@@ -257,7 +259,7 @@
         "dist/skills.js": "44ee9757b10f9f2b6b47ddab44317b7a60ae34485e1937fb2bcee2eb55dba307",
         "dist/tex-commands.d.ts": "f8562bca281b3a6e687a39828b1bde191422b6406f5164758c419831242ac2dc",
         "dist/tex-commands.js": "c86f916bd4e70c693ba5a71c07ecd64f5001de150f549fc024c308781e9c3d14",
-        "package.json": "f65d263669cd5fd618ca0ede59ed9e2ebb7184c09bca88d3f404589b28aceca1",
+        "package.json": "db4cda145d846c7abdb18374940f68cc44dad26bc4edec62aba7631d48689485",
         "styles.css": "17164d4d2700811940a26b52072bd2bba775450ba9b773707cb4f4b8713f04cb"
       }
     }

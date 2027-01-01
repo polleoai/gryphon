@@ -54,8 +54,9 @@ exports._categoryTitle = _categoryTitle;
  * Anything more is out of Gryphon's scope — Gryphon focuses on gating
  * pre-emission tool calls only; downstream threat intel is a separate concern.
  */
+const os = __importStar(require("os"));
 const path = __importStar(require("path"));
-const fs = __importStar(require("fs"));
+const disk = __importStar(require("./near-disk"));
 const constants_1 = require("./constants");
 const path_utils_1 = require("./path-utils");
 const permission_gate_1 = require("./permission-gate");
@@ -158,8 +159,10 @@ let _checkDeadline = 0;
 let _classifyDepth = 0;
 function _outOfTime() { return Date.now() > _checkDeadline; }
 function classify(tool, input, ctx) {
-    if (_classifyDepth++ === 0)
+    if (_classifyDepth++ === 0) {
         _checkDeadline = Date.now() + SHELL_CHECK_BUDGET_MS;
+        disk.forgetFolders();
+    }
     try {
         return _classify(tool, input, ctx);
     }
@@ -191,6 +194,8 @@ function _classify(tool, input, ctx) {
     // both checked, nested ones included (issue #28).
     // Issue #30: one rule, shared with the store-guard hook (approvalsStoreVerdict).
     const vaultRoot = ctx && typeof ctx.vaultRoot === "string" ? ctx.vaultRoot : null;
+    for (const own of [vaultRoot, os.homedir()])
+        disk.useShareOf(own); // in Obsidian, with the environment the user started it in
     const store = (0, mcp_approvals_1.approvalsStoreVerdict)(tool, input, { cwd: vaultRoot });
     if (store)
         return _approvalsStoreVerdict(canonical, store.what);
@@ -198,9 +203,15 @@ function _classify(tool, input, ctx) {
     // asked about with its whole text; a web tool's address isn't a file here.
     if (canonical !== "Bash" && canonical !== "PowerShell" && canonical !== "WebFetch" && canonical !== "WebSearch") {
         const own = _ownFolderVerdict(tool, canonical, input, ctx);
-        if (own)
+        if (own?.fixedInvariant)
             return own;
+        // A question about one path mustn't hide what else the call does.
+        if (own)
+            return _mostSevere([_classifyRest(tool, canonical, input, ctx, security), own]);
     }
+    return _classifyRest(tool, canonical, input, ctx, security);
+}
+function _classifyRest(tool, canonical, input, ctx, security) {
     if (canonical === "Write" || canonical === "Edit") {
         // Master toggle — when the user turns off Protected file paths
         // entirely, return null so gate() treats it as non-protected and
@@ -244,6 +255,7 @@ function _classify(tool, input, ctx) {
             if (cmd)
                 verdicts.unshift(cmd);
         }
+        verdicts.push(...[_awayShellVerdict(tool, canonical, input.command, input, ctx)].filter((v) => v !== null));
         return _mostSevere(verdicts);
     }
     // Read / Glob / Grep / WebFetch / WebSearch are not gated — their
@@ -281,8 +293,82 @@ function _classify(tool, input, ctx) {
         }
         if (security.protectedPathsEnabled !== false)
             verdicts.push(..._shellPathVerdicts(tool, command, ctx, security, input));
+        const away = shell ? _awayShellVerdict(tool, tool, command, {}, null) : null;
+        if (away)
+            verdicts.push(away);
     }
     return _mostSevere(verdicts);
+}
+/**
+ * A path on another computer (or a device) on Windows. Opening it signs in there with the user's name, and what it holds
+ * can't be looked at before that, so the user is asked.
+ */
+const AWAY = "a path on another computer";
+/** Also under the name Windows makes of it: `link.` is `link`. */
+function _leadsAway(p) {
+    if (process.platform !== "win32" || !path.isAbsolute(p))
+        return false;
+    return disk.leadsAway(p) || (/[. ](?:[\\/]|$)|:[^\\/]/.test(p) && disk.leadsAway((0, own_folder_1.plainWindowsName)(p)));
+}
+/** `docker exec web //bin/sh`: how Git Bash is told to leave a path of another system alone. */
+const OTHER_SYSTEM = /(?:^|[\s;&|(])(?:docker|podman|nerdctl|kubectl|wsl|adb)(?:\.exe)?\s/i;
+const UNIX_FOLDERS = /^[\\/]*\/(?:app|bin|dev|etc|home|lib|mnt|opt|proc|root|run|sbin|srv|sys|tmp|usr|var|workspace)[\\/]/;
+function _awayVerdict(tool, canonical, all, label = "Target path:    ") {
+    const what = [...all.slice(0, 100), ...(all.length > 100 ? [`and ${all.length - 100} more`] : [])].join(`\n${label} `);
+    return {
+        tool: canonical, matchedPattern: AWAY, category: "accesses-system", title: "⚠ Opens a path on another computer",
+        userRisk: "This path names another computer or a device. Opening it makes Windows contact that computer and sign in there with your account, and Gryphon can't check what is behind it. Allow it only if you know the computer.",
+        technicalDetail: `Tool:            ${tool}\n${label} ${what}\nMatched pattern: ${AWAY}`,
+    };
+}
+/** Two slashes and a name, then a share; `\\?\` and `\\.\`; `file://name/`. In the raw text, so also in the middle of code. */
+const AWAY_IN_COMMAND = /(?:^|[\s"'`=(<>|;&,{[@]|-\w{1,40}:|\/\w{1,40}:(?=\\\\)|::|\w\w:(?=\\\\)|-[A-Z](?=\/\/))([\\/]{2,}(?:[?.](?=[\\/])|\[[\da-f:.]+\]|[\p{L}\p{N}._@-]{2,})[\\/]+[^\s\\/"'`<>|;&][^\s"'`<>|;&]*)|file:[\\/]{2,}([\p{L}\p{N}._@-]{2,}[\\/]+[^\s\\/"'`<>|;&][^\s"'`<>|;&]*)/giu;
+/** The name in such a path. One letter alone is more often `\\d` or `//c`, and `\\d+` is a pattern. */
+const COMPUTER = /^\s*[\\/]{2}(?:[?.]|\[[\da-f:.]+\]|[\p{L}\p{N}._@-]{2,})[\\/](?![\\/])/iu;
+const TOO_MANY = Symbol("too many paths");
+/** The paths in a command that name another computer or a device. By its text alone: nothing is asked for. */
+function _awayInCommand(command, literal) {
+    if (process.platform !== "win32")
+        return [];
+    const found = new Set(), elsewhere = !literal && OTHER_SYSTEM.test(command);
+    for (const m of command.matchAll(AWAY_IN_COMMAND)) {
+        // `"\\bfoo\\b"` is a pattern: in a text with doubled signs a computer's name has four before it. PowerShell doesn't
+        // double them and takes `\\name\\share` for a path, so there, and for a name with a dot in it, two are enough.
+        const signs = /^(\\+)([^\\/]+)(\\+)/.exec(m[1] || "");
+        if (signs && !literal && !signs[2].includes(".") && signs[3].length > 1 && signs[1].length < 2 * signs[3].length)
+            continue;
+        const p = `\\\\${(m[1] || m[2]).replace(/^[\\/]+/, "").replace(/[\\/]+/g, "\\")}`;
+        if (!(elsewhere && UNIX_FOLDERS.test(m[1] || "")) && disk.isAway(p))
+            found.add(p);
+    }
+    // As a shell reads its words: quotes in the middle of a name, and cmd's `^`.
+    const words = _shellWords(command), paths = [];
+    if (words.length > MAX_SHELL_TOKENS)
+        return TOO_MANY;
+    for (const w of words) {
+        if (/[\\/]/.test(w) && w.length <= MAX_SHELL_TOKEN) {
+            _pathCandidates(w, paths);
+            if (w.includes("^"))
+                _pathCandidates(w.replace(/\^/g, ""), paths);
+        }
+        if (paths.length > 16 * MAX_SHELL_TARGETS)
+            return TOO_MANY;
+    }
+    for (const p of paths)
+        if ((COMPUTER.test(p) || (0, path_follow_1.fileAddress)(p) !== null) && !(elsewhere && UNIX_FOLDERS.test(p)) && (0, path_follow_1.namesAway)(p))
+            found.add((0, path_follow_1.fileAddress)(p) !== null ? p : `\\\\${p.trim().slice(2).replace(/\//g, "\\")}`);
+    return [...found];
+}
+/** The same for a shell call, with the folders it names beside the command. */
+function _awayShellVerdict(tool, canonical, command, input, ctx) {
+    if (process.platform !== "win32")
+        return null;
+    const text = typeof command === "string" ? _awayInCommand(command, canonical === "PowerShell") : [];
+    if (text === TOO_MANY)
+        return _tooLargeVerdict(canonical, "a command naming too many paths to inspect")[0];
+    const from = [ctx?.vaultRoot, _hookCwd(ctx)].filter((x) => typeof x === "string" && !!x);
+    const folders = Object.entries(input).filter(([k, v]) => typeof v === "string" && v && mcp_approvals_1.BASE_ARG_RE.test(k) && ((0, path_follow_1.namesAway)(v) || (0, mcp_approvals_1._resolveArgPaths)(v, from).some(_leadsAway))).map(([, v]) => v);
+    return text.length + folders.length ? _awayVerdict(tool, canonical, [...text, ...folders], "Path in command:") : null;
 }
 /** A tool that looks through a folder: given one above Gryphon's own, it would reach it. */
 const SEARCH_WORDS = new Set(["grep", "search", "find", "query", "scan", "lookup"]);
@@ -325,16 +411,20 @@ function _ownFolderVerdict(tool, canonical, input, ctx) {
     const searches = _searches(tool, canonical), own = (0, own_folder_1.ownFolder)(ctx), reads = canonical === "Read" || searches || _readOnlyToolName(tool);
     // Where relative paths can start: the vault, the assistant's folder, and every folder the call names under another key.
     const seen = (0, path_follow_1.newSeen)(), starts = [vaultRoot, ...(hookCwd ? [hookCwd] : [])], folders = new Map(); // folder → the keys it stands under
-    for (const { key, v } of named) {
+    let asks = null;
+    const away = new Set();
+    for (const { key, v, place } of named) {
         if (_outOfTime())
             return tooMany();
         const at = (0, mcp_approvals_1._resolveArgPaths)(v, [vaultRoot], seen);
         const address = (0, path_follow_1.fileAddress)(v);
         if ((address !== null && !(0, path_follow_1.readableAddress)(address)) || _otherProcess(address ?? v))
             return refused(v); // an address that can't be read as a path: what the tool would open can't be known here
+        if ((place || !/\s/.test(v) || COMPUTER.test(v)) && at.some(_leadsAway))
+            away.add(v.trim());
         for (const p of at) {
             try {
-                if (mcp_approvals_1.BASE_ARG_RE.test(key) || fs.statSync(p).isDirectory())
+                if (mcp_approvals_1.BASE_ARG_RE.test(key) || disk.statSync(p).isDirectory())
                     folders.set(p, (folders.get(p) || new Set()).add(key));
             }
             catch { /* not a folder */ }
@@ -348,12 +438,13 @@ function _ownFolderVerdict(tool, canonical, input, ctx) {
         if (paths.size > 16 * MAX_UNKNOWN_TOOL_PATHS)
             return tooMany();
     }
-    let asks = null;
     for (const [p, place] of paths) {
         if (_outOfTime())
             return tooMany();
         if (own.holds(p) || (searches && place && own.above(p)) || _otherProcess(p))
             return refused(p);
+        if (place && away.size < 100 && ![...away].some((a) => p.toLowerCase().startsWith(path.resolve(vaultRoot, a).toLowerCase())) && _leadsAway(p))
+            away.add(p); // from the assistant's own folder, or another one the call names
         if (!asks && reads && place && (own.otherSettings(p) || (searches && own.otherFolder(p)))) {
             asks = {
                 tool: canonical, matchedPattern: "another plugin's settings file", category: "reads-keys", title: _categoryTitle("reads-keys"),
@@ -362,7 +453,7 @@ function _ownFolderVerdict(tool, canonical, input, ctx) {
             };
         }
     }
-    return asks;
+    return _mostSevere([asks, away.size ? _awayVerdict(tool, canonical, [...away]) : null]);
 }
 /**
  * `/proc/self/cwd` is another folder for the tool than for this check, and so are `root`, `fd` and `task` there. The
@@ -947,13 +1038,24 @@ function _shellPathVerdicts(tool, command, ctx, security, baseArgs = {}) {
     if (distinct.size * bases.length > 16 * MAX_SHELL_TARGETS || targets.some((t) => t.split(/[\\/]/).length > 256)) {
         return _tooLargeVerdict(tool, "a command naming paths too large or too many to inspect");
     }
-    const out = [];
+    const out = [], away = new Set();
+    // A folder the command changes to over a link: named once, not again for every word behind it.
+    const through = [];
+    if (process.platform === "win32")
+        for (const d of cdDirs)
+            for (const p of (0, mcp_approvals_1._resolveArgPaths)(d, primary))
+                if (!(0, path_follow_1.namesAway)(d) && _leadsAway(p)) {
+                    away.add(d);
+                    through.push(p + path.sep);
+                }
     for (const t of distinct) {
         for (const abs of (0, mcp_approvals_1._resolveArgPaths)(t, bases)) {
             if (_outOfTime())
                 return _tooLargeVerdict(tool, "a command taking too long to inspect");
             // An unresolvable token (most aren't paths) is skipped; the command
             // rules still apply to the command as a whole.
+            if (!(0, path_follow_1.namesAway)(t) && !through.some((p) => abs.startsWith(p)) && _leadsAway(abs))
+                away.add(t); // over a link: the command's own text doesn't show it
             let v;
             try {
                 v = _classifyFilePath(tool, { file_path: abs }, ctx, security);
@@ -965,6 +1067,8 @@ function _shellPathVerdicts(tool, command, ctx, security, baseArgs = {}) {
                 out.push({ ...v, technicalDetail: `${v.technicalDetail}\nCommand:         ${command}` });
         }
     }
+    if (away.size)
+        out.push(_awayVerdict(tool, tool, [...away], "Path in command:"));
     return out;
 }
 const SHELL_CHECK_BUDGET_MS = 1500;
@@ -1154,12 +1258,12 @@ function _mostSevere(verdicts) {
     const list = verdicts.filter((v) => Boolean(v));
     if (!list.length)
         return null;
-    const rank = (v) => (v.fixedInvariant ? -1 : (SEVERITY_ORDER.indexOf(v.category) + 1 || SEVERITY_ORDER.length + 1));
+    const rank = (v) => (v.fixedInvariant ? -1 : v.matchedPattern === AWAY ? SEVERITY_ORDER.length + 2 : (SEVERITY_ORDER.indexOf(v.category) + 1 || SEVERITY_ORDER.length + 1));
     const sorted = [...list].sort((a, b) => rank(a) - rank(b));
     const [top, ...rest] = sorted;
     if (!rest.length)
         return top;
-    const also = rest.map((v) => `${v.title} (${v.matchedPattern})`).join("; ");
+    const also = rest.map((v) => `${v.title} (${v.matchedPattern}${v.matchedPattern === AWAY ? `: ${(v.technicalDetail.match(/^(?:Target path|Path in command):.*$/gm) || []).map((l) => l.replace(/^[^:]*:\s*/, "")).join(", ")}` : ""})${(v.technicalDetail.match(/^Also matched:.*$/gm) || []).map((l) => `; ${l.replace(/^[^:]*:\s*/, "")}`).join("")}`).join("; ");
     return { ...top, technicalDetail: `${top.technicalDetail}\nAlso matched:    ${also}` };
 }
 /** realpath of the deepest existing ancestor + the missing tail. */
@@ -1168,7 +1272,7 @@ function _realishPath(p) {
     const tail = [];
     for (let i = 0; i < 64; i++) {
         try {
-            return path.join(fs.realpathSync(cur), ...tail.reverse());
+            return path.join(disk.realpathSync(cur), ...tail.reverse());
         }
         catch { /* walk up */ }
         const parent = path.dirname(cur);

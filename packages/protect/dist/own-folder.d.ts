@@ -1,3 +1,4 @@
+import { plainWindowsName } from "./path-length";
 declare const OWN_FOLDER_REFUSAL: string;
 interface OwnFolder {
     /** Whether `p` (absolute) is Gryphon's folder, lies in it, or is one of its files under another name. */
@@ -11,11 +12,6 @@ interface OwnFolder {
     /** For a walk from a folder that isn't closed: whether to leave out this entry. One look at the disk each. */
     leavesOut(full: string, isDirectory: boolean): boolean;
 }
-/**
- * Windows drops dots and spaces at the end of every part of a path, and `name:stream` opens a side of the file `name`.
- * Node looks for such a name as it is written and finds nothing; other programs get the file.
- */
-declare function plainWindowsName(p: string): string;
 type HostLike = {
     absolutePluginDir?: () => string | null;
     manifest?: {

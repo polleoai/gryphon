@@ -17,8 +17,9 @@ import type { ClassifyVerdict } from "./types";
  * pre-emission tool calls only; downstream threat intel is a separate concern.
  */
 
+import * as os from "os";
 import * as path from "path";
-import * as fs from "fs";
+import * as disk from "./near-disk";
 import {
   DEFAULT_PROTECTED_PATHS,
   DEFAULT_PROTECTED_COMMANDS,
@@ -41,8 +42,8 @@ import {
 } from "./mcp-approvals";
 import { ANTIGRAVITY_READS, TOOL_ALIASES, patchTargetsInfo, shellCdDirs, MAX_CD_DIRS } from "./tool-aliases";
 import { rebaseOntoRoot } from "./path-identity";
-import { ownFolder, OWN_FOLDER_REFUSAL } from "./own-folder";
-import { fileAddress, newSeen, readableAddress } from "./path-follow";
+import { ownFolder, plainWindowsName, OWN_FOLDER_REFUSAL } from "./own-folder";
+import { fileAddress, namesAway, newSeen, readableAddress } from "./path-follow";
 
 import { securityInputsOf } from "./security-settings-store";
 
@@ -152,7 +153,7 @@ let _classifyDepth = 0;
 function _outOfTime(): boolean { return Date.now() > _checkDeadline; }
 
 function classify(tool: string, input: Record<string, unknown> | null, ctx?: Record<string, unknown> | null): ClassifyVerdict {
-  if (_classifyDepth++ === 0) _checkDeadline = Date.now() + SHELL_CHECK_BUDGET_MS;
+  if (_classifyDepth++ === 0) { _checkDeadline = Date.now() + SHELL_CHECK_BUDGET_MS; disk.forgetFolders(); }
   try { return _classify(tool, input, ctx); } finally { _classifyDepth--; }
 }
 
@@ -181,6 +182,7 @@ function _classify(tool: string, input: Record<string, unknown> | null, ctx?: Re
   // both checked, nested ones included (issue #28).
   // Issue #30: one rule, shared with the store-guard hook (approvalsStoreVerdict).
   const vaultRoot = ctx && typeof ctx.vaultRoot === "string" ? ctx.vaultRoot : null;
+  for (const own of [vaultRoot, os.homedir()]) disk.useShareOf(own); // in Obsidian, with the environment the user started it in
   const store = approvalsStoreVerdict(tool, input, { cwd: vaultRoot });
   if (store) return _approvalsStoreVerdict(canonical, store.what);
 
@@ -188,8 +190,14 @@ function _classify(tool: string, input: Record<string, unknown> | null, ctx?: Re
   // asked about with its whole text; a web tool's address isn't a file here.
   if (canonical !== "Bash" && canonical !== "PowerShell" && canonical !== "WebFetch" && canonical !== "WebSearch") {
     const own = _ownFolderVerdict(tool, canonical, input, ctx);
-    if (own) return own;
+    if (own?.fixedInvariant) return own;
+    // A question about one path mustn't hide what else the call does.
+    if (own) return _mostSevere([_classifyRest(tool, canonical, input, ctx, security), own]);
   }
+  return _classifyRest(tool, canonical, input, ctx, security);
+}
+
+function _classifyRest(tool: string, canonical: string, input: Record<string, unknown>, ctx: Record<string, unknown> | null | undefined, security: Record<string, unknown>): ClassifyVerdict {
 
   if (canonical === "Write" || canonical === "Edit") {
     // Master toggle — when the user turns off Protected file paths
@@ -231,6 +239,7 @@ function _classify(tool: string, input: Record<string, unknown> | null, ctx?: Re
       const cmd = _classifyCommand(canonical, input, ctx, security);
       if (cmd) verdicts.unshift(cmd);
     }
+    verdicts.push(...[_awayShellVerdict(tool, canonical, input.command, input, ctx)].filter((v): v is Verdict => v !== null));
     return _mostSevere(verdicts);
   }
   // Read / Glob / Grep / WebFetch / WebSearch are not gated — their
@@ -264,8 +273,65 @@ function _classify(tool: string, input: Record<string, unknown> | null, ctx?: Re
       if (c) verdicts.push(c);
     }
     if (security.protectedPathsEnabled !== false) verdicts.push(..._shellPathVerdicts(tool, command, ctx, security, input));
+    const away = shell ? _awayShellVerdict(tool, tool, command, {}, null) : null;
+    if (away) verdicts.push(away);
   }
   return _mostSevere(verdicts);
+}
+
+/**
+ * A path on another computer (or a device) on Windows. Opening it signs in there with the user's name, and what it holds
+ * can't be looked at before that, so the user is asked.
+ */
+const AWAY = "a path on another computer";
+/** Also under the name Windows makes of it: `link.` is `link`. */
+function _leadsAway(p: string): boolean {
+  if (process.platform !== "win32" || !path.isAbsolute(p)) return false;
+  return disk.leadsAway(p) || (/[. ](?:[\\/]|$)|:[^\\/]/.test(p) && disk.leadsAway(plainWindowsName(p)));
+}
+/** `docker exec web //bin/sh`: how Git Bash is told to leave a path of another system alone. */
+const OTHER_SYSTEM = /(?:^|[\s;&|(])(?:docker|podman|nerdctl|kubectl|wsl|adb)(?:\.exe)?\s/i;
+const UNIX_FOLDERS = /^[\\/]*\/(?:app|bin|dev|etc|home|lib|mnt|opt|proc|root|run|sbin|srv|sys|tmp|usr|var|workspace)[\\/]/;
+function _awayVerdict(tool: string, canonical: string, all: string[], label = "Target path:    "): Verdict {
+  const what = [...all.slice(0, 100), ...(all.length > 100 ? [`and ${all.length - 100} more`] : [])].join(`\n${label} `);
+  return {
+    tool: canonical, matchedPattern: AWAY, category: "accesses-system", title: "⚠ Opens a path on another computer",
+    userRisk: "This path names another computer or a device. Opening it makes Windows contact that computer and sign in there with your account, and Gryphon can't check what is behind it. Allow it only if you know the computer.",
+    technicalDetail: `Tool:            ${tool}\n${label} ${what}\nMatched pattern: ${AWAY}`,
+  };
+}
+/** Two slashes and a name, then a share; `\\?\` and `\\.\`; `file://name/`. In the raw text, so also in the middle of code. */
+const AWAY_IN_COMMAND = /(?:^|[\s"'`=(<>|;&,{[@]|-\w{1,40}:|\/\w{1,40}:(?=\\\\)|::|\w\w:(?=\\\\)|-[A-Z](?=\/\/))([\\/]{2,}(?:[?.](?=[\\/])|\[[\da-f:.]+\]|[\p{L}\p{N}._@-]{2,})[\\/]+[^\s\\/"'`<>|;&][^\s"'`<>|;&]*)|file:[\\/]{2,}([\p{L}\p{N}._@-]{2,}[\\/]+[^\s\\/"'`<>|;&][^\s"'`<>|;&]*)/giu;
+/** The name in such a path. One letter alone is more often `\\d` or `//c`, and `\\d+` is a pattern. */
+const COMPUTER = /^\s*[\\/]{2}(?:[?.]|\[[\da-f:.]+\]|[\p{L}\p{N}._@-]{2,})[\\/](?![\\/])/iu;
+const TOO_MANY = Symbol("too many paths");
+/** The paths in a command that name another computer or a device. By its text alone: nothing is asked for. */
+function _awayInCommand(command: string, literal: boolean): string[] | typeof TOO_MANY {
+  if (process.platform !== "win32") return [];
+  const found = new Set<string>(), elsewhere = !literal && OTHER_SYSTEM.test(command);
+  for (const m of command.matchAll(AWAY_IN_COMMAND)) {
+    // `"\\bfoo\\b"` is a pattern: in a text with doubled signs a computer's name has four before it. PowerShell doesn't
+    // double them and takes `\\name\\share` for a path, so there, and for a name with a dot in it, two are enough.
+    const signs = /^(\\+)([^\\/]+)(\\+)/.exec(m[1] || "");
+    if (signs && !literal && !signs[2].includes(".") && signs[3].length > 1 && signs[1].length < 2 * signs[3].length) continue;
+    const p = `\\\\${(m[1] || m[2]).replace(/^[\\/]+/, "").replace(/[\\/]+/g, "\\")}`;
+    if (!(elsewhere && UNIX_FOLDERS.test(m[1] || "")) && disk.isAway(p)) found.add(p);
+  }
+  // As a shell reads its words: quotes in the middle of a name, and cmd's `^`.
+  const words = _shellWords(command), paths: string[] = [];
+  if (words.length > MAX_SHELL_TOKENS) return TOO_MANY;
+  for (const w of words) { if (/[\\/]/.test(w) && w.length <= MAX_SHELL_TOKEN) { _pathCandidates(w, paths); if (w.includes("^")) _pathCandidates(w.replace(/\^/g, ""), paths); } if (paths.length > 16 * MAX_SHELL_TARGETS) return TOO_MANY; }
+  for (const p of paths) if ((COMPUTER.test(p) || fileAddress(p) !== null) && !(elsewhere && UNIX_FOLDERS.test(p)) && namesAway(p)) found.add(fileAddress(p) !== null ? p : `\\\\${p.trim().slice(2).replace(/\//g, "\\")}`);
+  return [...found];
+}
+/** The same for a shell call, with the folders it names beside the command. */
+function _awayShellVerdict(tool: string, canonical: string, command: unknown, input: Record<string, unknown>, ctx: Record<string, unknown> | null | undefined): Verdict | null {
+  if (process.platform !== "win32") return null;
+  const text = typeof command === "string" ? _awayInCommand(command, canonical === "PowerShell") : [];
+  if (text === TOO_MANY) return _tooLargeVerdict(canonical, "a command naming too many paths to inspect")[0];
+  const from = [ctx?.vaultRoot, _hookCwd(ctx)].filter((x): x is string => typeof x === "string" && !!x);
+  const folders = Object.entries(input).filter(([k, v]) => typeof v === "string" && v && BASE_ARG_RE.test(k) && (namesAway(v) || _resolveArgPaths(v, from).some(_leadsAway))).map(([, v]) => v as string);
+  return text.length + folders.length ? _awayVerdict(tool, canonical, [...text, ...folders], "Path in command:") : null;
 }
 
 /** A tool that looks through a folder: given one above Gryphon's own, it would reach it. */
@@ -305,12 +371,15 @@ function _ownFolderVerdict(tool: string, canonical: string, input: Record<string
   const searches = _searches(tool, canonical), own = ownFolder(ctx), reads = canonical === "Read" || searches || _readOnlyToolName(tool);
   // Where relative paths can start: the vault, the assistant's folder, and every folder the call names under another key.
   const seen = newSeen(), starts = [vaultRoot, ...(hookCwd ? [hookCwd] : [])], folders = new Map<string, Set<string>>(); // folder → the keys it stands under
-  for (const { key, v } of named) {
+  let asks: Verdict | null = null;
+  const away = new Set<string>();
+  for (const { key, v, place } of named) {
     if (_outOfTime()) return tooMany();
     const at = _resolveArgPaths(v, [vaultRoot], seen);
     const address = fileAddress(v);
     if ((address !== null && !readableAddress(address)) || _otherProcess(address ?? v)) return refused(v); // an address that can't be read as a path: what the tool would open can't be known here
-    for (const p of at) { try { if (BASE_ARG_RE.test(key) || fs.statSync(p).isDirectory()) folders.set(p, (folders.get(p) || new Set()).add(key)); } catch { /* not a folder */ } }
+    if ((place || !/\s/.test(v) || COMPUTER.test(v)) && at.some(_leadsAway)) away.add(v.trim());
+    for (const p of at) { try { if (BASE_ARG_RE.test(key) || disk.statSync(p).isDirectory()) folders.set(p, (folders.get(p) || new Set()).add(key)); } catch { /* not a folder */ } }
   }
   const paths = new Map<string, boolean>(); // path → named as a place
   for (const { key, v, place } of named) {
@@ -318,10 +387,10 @@ function _ownFolderVerdict(tool: string, canonical: string, input: Record<string
     for (const p of _resolveArgPaths(v, from, seen)) paths.set(p, place || paths.get(p) === true);
     if (paths.size > 16 * MAX_UNKNOWN_TOOL_PATHS) return tooMany();
   }
-  let asks: Verdict | null = null;
   for (const [p, place] of paths) {
     if (_outOfTime()) return tooMany();
     if (own.holds(p) || (searches && place && own.above(p)) || _otherProcess(p)) return refused(p);
+    if (place && away.size < 100 && ![...away].some((a) => p.toLowerCase().startsWith(path.resolve(vaultRoot, a).toLowerCase())) && _leadsAway(p)) away.add(p); // from the assistant's own folder, or another one the call names
     if (!asks && reads && place && (own.otherSettings(p) || (searches && own.otherFolder(p)))) {
       asks = {
         tool: canonical, matchedPattern: "another plugin's settings file", category: "reads-keys", title: _categoryTitle("reads-keys"),
@@ -330,7 +399,7 @@ function _ownFolderVerdict(tool: string, canonical: string, input: Record<string
       };
     }
   }
-  return asks;
+  return _mostSevere([asks, away.size ? _awayVerdict(tool, canonical, [...away]) : null]);
 }
 
 /**
@@ -792,17 +861,22 @@ function _shellPathVerdicts(tool: string, command: unknown, ctx: Record<string, 
   if (distinct.size * bases.length > 16 * MAX_SHELL_TARGETS || targets.some((t) => t.split(/[\\/]/).length > 256)) {
     return _tooLargeVerdict(tool, "a command naming paths too large or too many to inspect");
   }
-  const out: Verdict[] = [];
+  const out: Verdict[] = [], away = new Set<string>();
+  // A folder the command changes to over a link: named once, not again for every word behind it.
+  const through: string[] = [];
+  if (process.platform === "win32") for (const d of cdDirs) for (const p of _resolveArgPaths(d, primary)) if (!namesAway(d) && _leadsAway(p)) { away.add(d); through.push(p + path.sep); }
   for (const t of distinct) {
     for (const abs of _resolveArgPaths(t, bases)) {
       if (_outOfTime()) return _tooLargeVerdict(tool, "a command taking too long to inspect");
       // An unresolvable token (most aren't paths) is skipped; the command
       // rules still apply to the command as a whole.
+      if (!namesAway(t) && !through.some((p) => abs.startsWith(p)) && _leadsAway(abs)) away.add(t); // over a link: the command's own text doesn't show it
       let v: Verdict | null;
       try { v = _classifyFilePath(tool, { file_path: abs }, ctx, security); } catch { continue; }
       if (v) out.push({ ...v, technicalDetail: `${v.technicalDetail}\nCommand:         ${command}` });
     }
   }
+  if (away.size) out.push(_awayVerdict(tool, tool, [...away], "Path in command:"));
   return out;
 }
 
@@ -983,11 +1057,11 @@ const SEVERITY_ORDER = [
 function _mostSevere(verdicts: Array<Verdict | null | undefined>): ClassifyVerdict {
   const list = verdicts.filter((v): v is Verdict => Boolean(v));
   if (!list.length) return null;
-  const rank = (v: Verdict) => (v.fixedInvariant ? -1 : (SEVERITY_ORDER.indexOf(v.category) + 1 || SEVERITY_ORDER.length + 1));
+  const rank = (v: Verdict) => (v.fixedInvariant ? -1 : v.matchedPattern === AWAY ? SEVERITY_ORDER.length + 2 : (SEVERITY_ORDER.indexOf(v.category) + 1 || SEVERITY_ORDER.length + 1));
   const sorted = [...list].sort((a, b) => rank(a) - rank(b));
   const [top, ...rest] = sorted;
   if (!rest.length) return top;
-  const also = rest.map((v: Verdict) => `${v.title} (${v.matchedPattern})`).join("; ");
+  const also = rest.map((v: Verdict) => `${v.title} (${v.matchedPattern}${v.matchedPattern === AWAY ? `: ${(v.technicalDetail.match(/^(?:Target path|Path in command):.*$/gm) || []).map((l) => l.replace(/^[^:]*:\s*/, "")).join(", ")}` : ""})${(v.technicalDetail.match(/^Also matched:.*$/gm) || []).map((l) => `; ${l.replace(/^[^:]*:\s*/, "")}`).join("")}`).join("; ");
   return { ...top, technicalDetail: `${top.technicalDetail}\nAlso matched:    ${also}` };
 }
 
@@ -996,7 +1070,7 @@ function _realishPath(p: string): string {
   let cur = p;
   const tail: string[] = [];
   for (let i = 0; i < 64; i++) {
-    try { return path.join(fs.realpathSync(cur), ...tail.reverse()); } catch { /* walk up */ }
+    try { return path.join(disk.realpathSync(cur), ...tail.reverse()); } catch { /* walk up */ }
     const parent = path.dirname(cur);
     if (parent === cur) break;
     tail.push(path.basename(cur));
